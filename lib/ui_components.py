@@ -67,6 +67,8 @@ def global_css():
         f"a.mss-btn:hover{{background:#E2FF8A;color:{BG} !important}}",
         f"a.mss-btn-ghost,a.mss-btn-ghost:visited{{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:999px;border:1px solid #33415A;color:{TEXT} !important;font-weight:700;font-size:14px;text-decoration:none !important;white-space:nowrap}}",
         f"a.mss-btn-ghost:hover{{border-color:{ACCENT};color:{ACCENT} !important}}",
+        f"a.mss-btn-alt,a.mss-btn-alt:visited{{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;border-radius:999px;background:{COMPARE};color:{BG} !important;font-weight:700;font-size:14px;text-decoration:none !important;white-space:nowrap}}",
+        f"a.mss-btn-alt:hover{{background:#8AD6EC;color:{BG} !important}}",
         ".mss-row{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between}",
         ".mss-row-text{flex:1 1 360px;display:flex;flex-direction:column;gap:4px}",
         f".mss-row-text .t{{font-size:17px;font-weight:700;color:{TEXT};margin:0}}",
@@ -109,7 +111,7 @@ def global_css():
         ".mss-col-lap{display:none}",
         ".mss-td-seg,.mss-td-r,.mss-td-m{font-size:14px}",
         ".mss-td-pace{font-size:16px}",
-        "a.mss-btn,a.mss-btn-ghost{white-space:normal;text-align:center;max-width:100%;padding:10px 18px;line-height:1.4}",
+        "a.mss-btn,a.mss-btn-ghost,a.mss-btn-alt{white-space:normal;text-align:center;max-width:100%;padding:10px 18px;line-height:1.4}",
         "}",
     )
     return f"<style>{css}</style>"
@@ -178,13 +180,15 @@ def hero_card_html(*, course_name, chips, time_str, goal_diff_str, goal_diff_sec
 
 
 def shoe_finder_card_html(url):
+    """シューマッチング診断（AkiRun内蔵ツール・アフィリエイトではない）への誘導カード。"""
     return _j(
-        '<div class="mss-card"><div class="mss-row">',
+        f'<div class="mss-card" style="border:1px solid #2B5B6E"><div class="mss-row">',
         '<div class="mss-row-text">',
+        f'<div style="font-size:12px;font-weight:700;letter-spacing:0.08em;color:{COMPARE}">無料ツール ／ シューマッチング診断</div>',
         '<div class="t">あなたの練習ペースに合うシューズは？</div>',
         '<div class="d">VDOTから練習ペース帯を算出し、レース用・スピード練用・デイリー用のおすすめを診断します。</div>',
         '</div>',
-        f'<a class="mss-btn-ghost" href="{_e(url)}" target="_blank" rel="noopener noreferrer">シューズ診断を開く ›</a>',
+        f'<a class="mss-btn-alt" href="{_e(url)}" target="_blank" rel="noopener noreferrer">シューズ診断を開く ›</a>',
         '</div></div>',
     )
 
@@ -520,4 +524,37 @@ def store_cta_html(url):
         '</div>',
         f'<a class="mss-btn" style="min-height:52px;font-size:15px" href="{_e(url)}" target="_blank" rel="noopener noreferrer sponsored">🛒 おすすめギア一覧（Amazon）を見る ›</a>',
         '</div></div>',
+    )
+
+
+# ---------------------------------------------------------------------------
+# 使い方ガイド・フッター
+# ---------------------------------------------------------------------------
+
+GUIDE_URL = "https://akirun.net/marathon-simulator-guide/"
+BLOG_URL = "https://akirun.net/"
+
+
+def guide_card_html(url=GUIDE_URL):
+    return _j(
+        f'<div class="mss-card" style="background:{CARD_INNER};margin:8px 0 0"><div class="mss-row">',
+        '<div class="mss-row-text">',
+        '<div class="t" style="font-size:15px">もっと詳しい使い方をブログで解説しています</div>',
+        '</div>',
+        f'<a class="mss-btn-ghost" href="{_e(url)}" target="_blank" rel="noopener noreferrer">使い方ガイドを読む ›</a>',
+        '</div></div>',
+    )
+
+
+def footer_html(version, blog_url=BLOG_URL, guide_url=GUIDE_URL):
+    return _j(
+        f'<div style="text-align:center;padding:20px 0 8px;font-family:{FONT_BODY}">',
+        f'<div style="font-size:14px;color:{TEXT}"><b>開発者：</b>あきら</div>',
+        f'<div style="font-size:13px;color:{TEXT_SUB};margin-top:2px">フルマラソンPB <span class="mss-num" style="font-size:15px;font-weight:600;color:{TEXT}">2:46:27</span></div>',
+        '<div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:16px 0">',
+        f'<a class="mss-btn-alt" href="{_e(blog_url)}" target="_blank" rel="noopener noreferrer">AkiRun ブログ ›</a>',
+        f'<a class="mss-btn-ghost" href="{_e(guide_url)}" target="_blank" rel="noopener noreferrer">使い方ガイド ›</a>',
+        '</div>',
+        f'<div style="font-size:12px;color:{MUTED}">マラソンペース計算ツール <span class="mss-num">v{_e(version)}</span> ｜ © 2025 AkiRun</div>',
+        '</div>',
     )
