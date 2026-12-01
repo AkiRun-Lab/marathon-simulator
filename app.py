@@ -609,7 +609,7 @@ def main():
                 lon = map_df['lon'],
                 lat = map_df['lat'],
                 marker = {'size': 10},
-                line = dict(width=4, color='#C8F34A'),
+                line = dict(width=4, color="#E5484D"),
                 text = map_df['km'].apply(lambda x: f"{x:.1f}km"),
                 hoverinfo='text'
             ))
@@ -642,7 +642,7 @@ def main():
                 zoom_level = 12
             
             map_fig.update_layout(
-                map_style="carto-darkmatter",
+                map_style="open-street-map",
                 map = dict(
                     center=dict(lat=mid_lat, lon=mid_lon),
                     zoom=zoom_level
