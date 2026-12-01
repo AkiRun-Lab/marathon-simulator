@@ -15,6 +15,7 @@ from lib.altitude_adjustment import (
 )
 from lib.cta_selector import judge_cta_category
 from lib.shoe_finder import build_shoe_finder_url
+from lib.result_view import WIND_DIRECTIONS, SPLIT_OPTIONS
 
 # Version
 __version__ = "1.7.1"
@@ -184,6 +185,8 @@ def main():
         st.session_state['result_df'] = None
     if 'result_meta' not in st.session_state:
         st.session_state['result_meta'] = None
+    if 'compare_result' not in st.session_state:
+        st.session_state['compare_result'] = None
 
     if not st.session_state['executed']:
         st.info("👇 下の設定パネルで条件を入力し、「シミュレーション実行」ボタンを押してください。")
@@ -277,12 +280,7 @@ def main():
                     help="当日の予報風速。内部計算で地表摩擦や遮蔽効果を考慮し、50%に減衰させて適用します。"
                 )
             with w2:
-                wind_options = {
-                    "北":0, "北北東":22.5, "北東":45, "東北東":67.5,
-                    "東":90, "東南東":112.5, "南東":135, "南南東":157.5,
-                    "南":180, "南南西":202.5, "南西":225, "西南西":247.5,
-                    "西":270, "西北西":292.5, "北西":315, "北北西":337.5
-                }
+                wind_options = WIND_DIRECTIONS
                 wind_label = st.selectbox(
                     "風向き", list(wind_options.keys()),
                     help="風が吹いてくる方向を選択してください。"
@@ -331,11 +329,7 @@ def main():
             st.markdown("##### <span style='color: #2196F3'>3. レース戦略</span>", unsafe_allow_html=True)
             s1, s2 = st.columns(2)
             with s1:
-                split_map = {
-                    "イーブン (一定)": "even",
-                    "ポジティブ (前半貯金)": "positive",
-                    "ネガティブ (後半追い上げ)": "negative"
-                }
+                split_map = SPLIT_OPTIONS
                 split_label = st.selectbox(
                     "スプリット配分", list(split_map.keys()),
                     help="ペース配分の傾向を選びます。\n【イーブン】一定ペース\n【ポジティブ】前半速く後半粘る\n【ネガティブ】後半にペースアップ"
@@ -409,6 +403,7 @@ def main():
         
         # Store Results
         st.session_state['result_df'] = df_high_res
+        st.session_state['compare_result'] = None  # 新しいシミュレーションでは古い比較結果を破棄
         st.session_state['result_meta'] = {
             'course_name': selected_gpx,
             'base_speed_ms': strategy.base_speed_ms,
@@ -861,7 +856,25 @@ def main():
                 
                 comp_df = comp_strategy.generate_pace_table(comp_data, interval_meters=5)
                 comp_total = comp_df['time_sec'].sum()
-                
+                comp_gain = comp_data.calculate_elevation_gain()
+
+                # 比較結果は session_state に保存し、ウィジェット操作による再実行でも消えないようにする
+                st.session_state['compare_result'] = {
+                    'base_course': current_course,
+                    'compare_gpx': compare_gpx,
+                    'comp_df': comp_df,
+                    'comp_total': comp_total,
+                    'comp_gain': comp_gain,
+                    'comp_mean_elev': comp_mean_elev,
+                }
+
+            compare_result = st.session_state.get('compare_result')
+            if compare_result and compare_result.get('base_course') == current_course:
+                compare_gpx = compare_result['compare_gpx']
+                comp_total = compare_result['comp_total']
+                comp_gain = compare_result['comp_gain']
+                comp_mean_elev = compare_result['comp_mean_elev']
+            
                 # Compare Times
                 # Use int() to ensure consistency with displayed formatted times
                 diff_sec = int(comp_total) - int(total_seconds)
@@ -870,24 +883,23 @@ def main():
                 diff_m = int(abs_diff // 60)
                 diff_s = int(abs_diff % 60)
                 diff_str = f"{sign}{diff_m}分{diff_s}秒"
-                
+            
                 ch = int(comp_total // 3600)
                 cm = int((comp_total % 3600) // 60)
                 cs = int(comp_total % 60)
                 comp_time_fmt = f"{ch}:{cm:02d}:{cs:02d}"
-                
+            
                 # Calculate Metrics for Comparison
-                comp_gain = comp_data.calculate_elevation_gain()
-                
+            
                 # コース難易度 = シミュレーション結果 / 目標タイム
                 curr_difficulty = total_seconds / meta['base_time_sec']
                 comp_difficulty = comp_total / meta['base_time_sec']
-                
+            
                 curr_gain = meta.get('elevation_gain', 0)
-                
+            
                 # Display Results with Metrics
                 c1, c2 = st.columns(2)
-                
+            
                 curr_mean_elev = meta.get('mean_elevation', 0.0)
 
                 # Current
@@ -904,12 +916,12 @@ def main():
                 c2.metric("平均標高", f"{int(comp_mean_elev)}m", delta=f"{int(comp_mean_elev - curr_mean_elev)}m", delta_color="off")
                 diff_difficulty = comp_difficulty - curr_difficulty
                 c2.metric("コース難易度", f"{comp_difficulty:.4g}", delta=f"{diff_difficulty:+.4g}", delta_color="off")
-                
+            
                 # Recommendation Comment based on time difference
                 st.divider()
                 compare_name = os.path.basename(compare_gpx).replace('.gpx', '')
                 current_name = os.path.basename(current_course).replace('.gpx', '')
-                
+            
                 if diff_sec < 0:
                     # Comparison course is faster
                     faster_time = f"{diff_m}分{diff_s}秒" if diff_m > 0 else f"{diff_s}秒"
