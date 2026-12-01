@@ -87,13 +87,14 @@ def course_pace_figure(df, splits, slow_flags, accent=ACCENT, step_km=0.1):
     return fig
 
 
-def legend_html(accent=ACCENT):
-    return (
-        '<div style="display:flex;gap:16px;font-size:13px;color:#C9D2DE;flex-wrap:wrap">'
-        f'<span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:3px;background:{CRUISE_FILL}"></span>巡航区間</span>'
-        f'<span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:3px;background:{accent}"></span>ペースが落ちる区間（平均より3秒/km以上遅い）</span>'
-        '</div>'
-    )
+def legend_html(accent=ACCENT, has_slow=True):
+    """凡例。落ち込み区間が1つもない（平坦）コースでは、その旨を一言表示する。"""
+    cruise = (f'<span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:3px;background:{CRUISE_FILL}"></span>巡航区間</span>')
+    if has_slow:
+        slow = (f'<span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:3px;background:{accent}"></span>ペースが落ちる区間（平均より3秒/km以上遅い）</span>')
+    else:
+        slow = ('<span style="color:#C9D2DE">大きくペースが落ちる区間はありません（全区間が平均±3秒/km以内）</span>')
+    return ('<div style="display:flex;gap:16px;font-size:13px;color:#C9D2DE;flex-wrap:wrap">' + cruise + slow + '</div>')
 
 
 def _base_layout(height):

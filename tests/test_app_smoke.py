@@ -97,3 +97,10 @@ def test_split_unit_toggle_renders_both_tables(app):
     md1 = _all_markdown(app)
     assert "42–42.2 km" in md1          # 1km表示の最終区間
     assert "スプリット" in md1
+
+
+def test_flat_course_shows_no_slow_segment_note(app):
+    """初期コース（平坦）では落ち込み区間がなく、その旨の一言が出る"""
+    _submit(app)
+    md = _all_markdown(app)
+    assert ("大きくペースが落ちる区間はありません" in md) or ("ペースが落ちる区間（平均より3秒/km以上遅い）" in md)

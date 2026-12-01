@@ -540,7 +540,7 @@ def main():
         with st.container(key="mss-chart-card"):
             st.markdown(
                 '<div class="mss-head" style="margin-bottom:4px"><div class="mss-h2" role="heading" aria-level="3">ペース × コース起伏</div>'
-                + chart_legend_html() + '</div>',
+                + chart_legend_html(has_slow=any(slow_5km)) + '</div>',
                 unsafe_allow_html=True,
             )
             st.plotly_chart(
