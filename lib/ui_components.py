@@ -230,3 +230,177 @@ def gadget_cta_html(url):
         f'<a class="mss-btn" href="{_e(url)}" target="_blank" rel="noopener noreferrer sponsored">⌚ ランニングギア・ガジェット一覧（Amazon）</a>',
         '</div></div>',
     )
+
+
+# ---------------------------------------------------------------------------
+# 入力画面（v1.8 Phase 2）
+# ---------------------------------------------------------------------------
+
+def _svg_data_uri(svg):
+    from urllib.parse import quote
+    return "data:image/svg+xml," + quote(svg)
+
+
+def _split_icon(points, color):
+    return _svg_data_uri(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40" width="120" height="40">'
+        '<line x1="0" y1="36" x2="120" y2="36" stroke="#263142" stroke-width="1"/>'
+        f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="3" '
+        'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    )
+
+
+_SPLIT_ICON_POINTS = ["4,20 116,20", "4,8 60,18 116,32", "4,32 60,22 116,8"]
+
+
+def input_css():
+    """入力画面のスタイル（<style> 1ブロック）。global_css と併用する。"""
+    icon_rules = []
+    for i, pts in enumerate(_SPLIT_ICON_POINTS, start=1):
+        off = _split_icon(pts, "#5A6578")
+        on = _split_icon(pts, ACCENT)
+        icon_rules.append(
+            f'.st-key-split_choice label[data-baseweb=radio]:nth-of-type({i})::before{{background-image:url("{off}")}}'
+        )
+        icon_rules.append(
+            f'.st-key-split_choice label[data-baseweb=radio]:nth-of-type({i}):has(input:checked)::before{{background-image:url("{on}")}}'
+        )
+    css = _j(
+        # タイトル
+        ".mss-title{text-align:center;margin:8px 0 20px}",
+        f".mss-title .k{{font-size:12px;font-weight:700;letter-spacing:0.14em;color:{MUTED}}}",
+        f".mss-title .h{{font-size:34px;font-weight:700;color:{TEXT};line-height:1.3;margin:4px 0}}",
+        f".mss-title .s{{font-size:14px;color:{TEXT_SUB}}}",
+        f".mss-title .v{{font-family:{FONT_NUM};font-size:12px;color:{MUTED};margin-top:4px}}",
+        # ステップカード・入力フィールドのカード
+        f'[class*="st-key-mss-step-"]{{background:{CARD};border-radius:16px;padding:22px 26px;box-sizing:border-box;margin-bottom:4px}}',
+        f'[class*="st-key-mss-field-"]{{background:{CARD_INNER};border-radius:12px;padding:14px 18px 10px;box-sizing:border-box;min-height:132px}}',
+        '.st-key-mss-field-hill{min-height:0}',
+        ".mss-step{display:flex;align-items:center;gap:12px;margin-bottom:6px}",
+        f".mss-step .n{{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:{ACCENT};color:{BG};font-family:{FONT_NUM};font-size:18px;font-weight:700}}",
+        f".mss-step .t{{font-size:18px;font-weight:700;color:{TEXT}}}",
+        ".mss-fh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}",
+        f".mss-fh .l{{font-size:14px;font-weight:500;color:{TEXT}}}",
+        f".mss-fh .v{{font-family:{FONT_NUM};font-size:30px;font-weight:700;color:{TEXT};font-variant-numeric:tabular-nums}}",
+        f".mss-fh .v small{{font-size:15px;color:{MUTED};font-weight:500}}",
+        f".mss-fh .tag{{font-size:13px;color:{ACCENT};margin-right:8px}}",
+        f".mss-fnote{{font-size:12px;color:{MUTED};margin:0 0 4px;line-height:1.5}}",
+        f".mss-flabel{{font-size:13px;color:{MUTED};margin:0 0 6px}}",
+        ".mss-eq{display:flex;flex-direction:column;gap:2px;padding-top:6px}",
+        f".mss-eq .v{{font-family:{FONT_NUM};font-size:26px;font-weight:600;color:{ACCENT}}}",
+        f".mss-eq .err{{font-size:13px;color:{WARN}}}",
+        # コースのプレビュー
+        f".mss-preview{{display:flex;gap:18px;align-items:center;background:{CARD_INNER};border-radius:12px;padding:14px 18px;min-height:52px}}",
+        ".mss-preview svg{flex:1 1 140px;min-width:0;height:56px}",
+        ".mss-preview .stats{display:flex;gap:18px}",
+        f".mss-preview .stats .v{{font-family:{FONT_NUM};font-size:24px;font-weight:600;color:{TEXT}}}",
+        f".mss-preview .stats .v small{{font-size:13px;color:{MUTED}}}",
+        # カード上の入力欄は背景を一段暗くして輪郭を出す（テーマの二次背景がカード色と同じため）
+        '[class*="st-key-mss-step-"] [data-baseweb=input],[class*="st-key-mss-step-"] [data-baseweb=select] > div{background:#0B0F17 !important;border:1px solid #263142 !important;border-radius:12px}',
+        '[class*="st-key-mss-step-"] [data-baseweb=input] input,[class*="st-key-mss-step-"] [data-baseweb=base-input]{background:transparent !important}',
+        # 目標タイム・VDOTの大きい入力欄
+        ".st-key-target_time [data-baseweb=input],.st-key-vdot_input [data-baseweb=input]{height:60px;border-radius:12px}",
+        f".st-key-target_time input,.st-key-vdot_input input{{font-family:{FONT_NUM} !important;font-size:36px !important;font-weight:700 !important}}",
+        # ピル型ラジオ（設定方法・区間単位）
+        ".st-key-target_mode [role=radiogroup]{display:inline-flex;gap:4px;padding:4px;background:#0B0F17;border-radius:999px}",
+        ".st-key-target_mode label[data-baseweb=radio]{margin:0;padding:0 18px;min-height:44px;border-radius:999px;cursor:pointer;align-items:center}",
+        ".st-key-target_mode label[data-baseweb=radio] > div:first-of-type{display:none}",
+        ".st-key-target_mode label[data-baseweb=radio]:has(input:checked){background:#263142}",
+        f".st-key-target_mode label[data-baseweb=radio] p{{font-size:14px;font-weight:500;color:{MUTED}}}",
+        f".st-key-target_mode label[data-baseweb=radio]:has(input:checked) p{{color:{TEXT}}}",
+        # ペース配分のカード型ラジオ
+        ".st-key-split_choice,.st-key-split_choice [data-testid=stRadio],.st-key-split_choice [data-testid=stRadio] > div{width:100% !important;max-width:100% !important}",
+        ".st-key-split_choice [role=radiogroup]{display:grid !important;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;width:100%}",
+        f".st-key-split_choice label[data-baseweb=radio]{{margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 16px;border-radius:12px;background:{CARD_INNER};border:2px solid transparent;cursor:pointer}}",
+        f".st-key-split_choice label[data-baseweb=radio]:has(input:checked){{border-color:{ACCENT};background:#1C2636}}",
+        ".st-key-split_choice label[data-baseweb=radio] > div:first-of-type{display:none}",
+        ".st-key-split_choice label[data-baseweb=radio]::before{content:'';display:block;width:120px;height:40px;background-repeat:no-repeat}",
+        f".st-key-split_choice label[data-baseweb=radio] p{{font-size:15px;font-weight:700;color:{TEXT}}}",
+        "".join(icon_rules),
+        # スライダーのつまみ上の数値は見出し側に大きく出すので隠す
+        '[class*="st-key-mss-field-"] [data-testid=stSliderThumbValue]{display:none}',
+        '[class*="st-key-mss-field-"] [data-testid=stSliderTickBarMin],[class*="st-key-mss-field-"] [data-testid=stSliderTickBarMax]{font-family:' + FONT_NUM + '}',
+        # 実行ボタン
+        f".st-key-run_sim button{{min-height:60px;border-radius:16px;background:{ACCENT};border:0;color:{BG}}}",
+        f".st-key-run_sim button p{{font-size:18px;font-weight:700;color:{BG}}}",
+        ".st-key-run_sim button:hover{background:#E2FF8A;border:0}",
+        f".st-key-run_sim button:hover p{{color:{BG}}}",
+        "@media (max-width:768px){",
+        '[class*="st-key-mss-step-"]{padding:16px 14px}',
+        '[class*="st-key-mss-field-"]{min-height:0}',
+        ".mss-preview{margin-bottom:8px}",
+        ".mss-title .h{font-size:24px}",
+        "}",
+    )
+    return f"<style>{css}</style>"
+
+
+def title_html(version):
+    return _j(
+        '<div class="mss-title">',
+        '<div class="k">MARATHON PACE CALCULATOR</div>',
+        '<div class="h" role="heading" aria-level="1">マラソンペース計算ツール</div>',
+        '<div class="s">走力・コース・天気・作戦の3ステップで、当日の予想タイムと区間ペースを計算します</div>',
+        f'<div class="v">v{_e(version)}</div>',
+        '</div>',
+    )
+
+
+def step_header_html(number, title):
+    return (f'<div class="mss-step"><span class="n">{int(number)}</span>'
+            f'<span class="t" role="heading" aria-level="2">{_e(title)}</span></div>')
+
+
+def field_header_html(label, value, unit="", tag=""):
+    unit_html = f"<small> {_e(unit)}</small>" if unit else ""
+    tag_html = f'<span class="tag">{_e(tag)}</span>' if tag else ""
+    return (f'<div class="mss-fh"><span class="l">{_e(label)}</span>'
+            f'<span>{tag_html}<span class="v">{_e(value)}{unit_html}</span></span></div>')
+
+
+def field_note_html(text, color=None):
+    style = f' style="color:{color}"' if color else ""
+    return f'<div class="mss-fnote"{style}>{_e(text)}</div>'
+
+
+def equivalent_html(label, value=None, error=None):
+    body = f'<span class="v">{_e(value)}</span>' if error is None else f'<span class="err">{_e(error)}</span>'
+    return f'<div class="mss-eq"><span class="mss-label">{_e(label)}</span>{body}</div>'
+
+
+def compass_html(deg, accent=ACCENT):
+    """風向きコンパス。deg＝風が吹いてくる方角。矢印は風の流れ（吹いていく向き）を示す。"""
+    return _j(
+        f'<svg viewBox="0 0 120 120" width="104" height="104" role="img" aria-label="風向きのコンパス（{int(deg)}度から吹く風）">',
+        '<circle cx="60" cy="60" r="52" fill="#0B0F17" stroke="#263142" stroke-width="2"/>',
+        f'<g font-family="Noto Sans JP, sans-serif" font-size="12" font-weight="700" fill="{MUTED}" text-anchor="middle">',
+        '<text x="60" y="20">北</text><text x="104" y="64">東</text><text x="60" y="110">南</text><text x="16" y="64">西</text></g>',
+        f'<g transform="rotate({float(deg):.1f} 60 60)">',
+        f'<line x1="60" y1="24" x2="60" y2="86" stroke="{accent}" stroke-width="4" stroke-linecap="round"/>',
+        f'<path d="M48 76 L60 94 L72 76 Z" fill="{accent}"/></g></svg>',
+    )
+
+
+def course_preview_html(km, elev, gain_m, mean_elev_m):
+    """選択中コースの起伏シルエットと獲得標高・平均標高。"""
+    import numpy as np
+    km = np.asarray(km, dtype=float)
+    elev = np.asarray(elev, dtype=float)
+    if len(km) < 2:
+        poly = ""
+    else:
+        span = max(float(elev.max() - elev.min()), 20.0)
+        mid = (float(elev.max()) + float(elev.min())) / 2.0
+        xs = (km - km.min()) / max(km.max() - km.min(), 1e-9) * 240.0
+        ys = 58.0 - ((elev - (mid - span / 2.0)) / span) * 50.0
+        pts = " ".join(f"{x:.1f},{y:.1f}" for x, y in zip(xs, ys))
+        poly = (f'<polygon points="0,64 {pts} 240,64" fill="#2B5B6E"/>'
+                f'<polyline points="{pts}" fill="none" stroke="{COMPARE}" stroke-width="2" stroke-linejoin="round"/>')
+    return _j(
+        '<div class="mss-preview">',
+        f'<svg viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="選択中コースの起伏">{poly}</svg>',
+        '<div class="stats">',
+        f'<div><div class="mss-label">獲得標高</div><div class="v">{int(round(gain_m))}<small> m</small></div></div>',
+        f'<div><div class="mss-label">平均標高</div><div class="v">{int(round(mean_elev_m))}<small> m</small></div></div>',
+        '</div></div>',
+    )

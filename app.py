@@ -21,6 +21,8 @@ from lib.result_view import (
 )
 from lib.ui_components import (
     global_css, hero_card_html, shoe_finder_card_html, splits_table_html, gadget_cta_html,
+    input_css, title_html, step_header_html, field_header_html, field_note_html,
+    equivalent_html, compass_html, course_preview_html, WARN as WARN_COLOR,
 )
 from lib.charts import course_pace_figure, legend_html as chart_legend_html
 
@@ -97,89 +99,23 @@ def load_vdot_data():
         return VDOTHandler("data/VDOT一覧表.csv")
     return None
 
-def main():
-    # Responsive Title - PC: 1 line, Mobile: 2 lines with clean design
-    st.markdown(f"""
-    <style>
-    .app-title {{
-        font-size: 2.5rem;
-        font-weight: bold;
-        margin-bottom: 0.3rem;
-        line-height: 1.2;
-        color: #2196F3;
-        text-align: center;
-    }}
-    .app-version {{
-        font-size: 0.9rem;
-        color: #888;
-        display: block;
-        text-align: center;
-    }}
-    .app-subtitle {{
-        font-size: 1rem;
-        color: #aaa;
-        text-align: center;
-        margin-bottom: 1rem;
-    }}
-    /* Mobile styles */
-    @media (max-width: 768px) {{
-        .app-title {{
-            font-size: 5.5vw;  /* 画面幅に応じて自動調整 */
-        }}
-        .app-version {{
-            display: block;
-            font-size: 0.7rem;
-            margin-top: 0.1rem;
-        }}
-        .app-subtitle {{
-            font-size: 0.7rem;
-        }}
-    }}
-    </style>
-    <div class="app-title">🏃‍♂️ マラソンペース計算ツール</div>
-    <div class="app-version">v{__version__}</div>
-    <div class="app-subtitle">物理モデルに基づき、世界中のマラソンコースの予想タイムをシミュレート</div>
-    """, unsafe_allow_html=True)
+@st.cache_data(show_spinner=False)
+def course_preview(gpx_rel_path, smoothing_m=130, n_points=120):
+    """入力画面のコースプレビュー用：起伏シルエット（海抜）・獲得標高・平均標高。"""
+    data = GPXHandler(os.path.join("data", gpx_rel_path)).to_course_data(smoothing_window_m=smoothing_m)
+    segs = [sg for sg in data.segments if sg.start_elevation is not None]
+    if not segs:
+        return [], [], data.calculate_elevation_gain(), data.calculate_mean_elevation()
+    xs = np.array([sg.start_km for sg in segs], dtype=float)
+    ys = np.array([sg.start_elevation for sg in segs], dtype=float)
+    grid = np.linspace(xs.min(), xs.max(), n_points)
+    return grid.tolist(), np.interp(grid, xs, ys).tolist(), data.calculate_elevation_gain(), data.calculate_mean_elevation()
 
-    # Custom CSS for Submit Button
-    st.markdown("""
-    <style>
-    /* Submit Button Styling (v1.8: アクセントのライム) */
-    div[data-testid="stFormSubmitButton"] > button {
-        background: #C8F34A;
-        color: #0B0F17 !important;
-        border: none;
-        padding: 0.5rem 1rem;
-        font-size: 1.1rem !important;
-        font-weight: bold !important;
-        border-radius: 10px;
-        box-shadow: 0 4px 15px rgba(200, 243, 74, 0.25);
-        transition: all 0.3s ease;
-        width: 100%;
-    }
-    div[data-testid="stFormSubmitButton"] > button:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(200, 243, 74, 0.35);
-        background: #E2FF8A;
-        border: none !important;
-        color: #0B0F17 !important;
-    }
-    div[data-testid="stFormSubmitButton"] > button:active {
-        transform: translateY(1px);
-        box-shadow: 0 2px 10px rgba(200, 243, 74, 0.2);
-    }
-    div[data-testid="stFormSubmitButton"] > button:focus {
-        color: #0B0F17 !important;
-        border-color: #C8F34A !important;
-    }
-    /* Hide Form Border */
-    [data-testid="stForm"] {
-        border: none;
-        padding-left: 0;
-        padding-right: 0;
-    }
-    </style>
-    """, unsafe_allow_html=True)
+
+def main():
+    # v1.8 デザイン：共通スタイル（結果画面・入力画面）とタイトル
+    st.markdown(global_css() + input_css(), unsafe_allow_html=True)
+    st.markdown(title_html(__version__), unsafe_allow_html=True)
 
     # --- Pre-load VDOT (Static) ---
     vdot_handler = load_vdot_data()
@@ -195,164 +131,184 @@ def main():
     if 'compare_result' not in st.session_state:
         st.session_state['compare_result'] = None
 
-    if not st.session_state['executed']:
-        st.info("👇 下の設定パネルで条件を入力し、「シミュレーション実行」ボタンを押してください。")
-
-    # --- Main Area Inputs ---
+    # --- Main Area Inputs（v1.8：3ステップのカード型入力。フォームを外し、入力に応じて表示を即時更新） ---
     # Weight fixed to 60kg as per user request (simplification)
     weight = 60.0
-    
-    with st.expander("📝 設定パネル", expanded=True):
-        st.markdown("##### <span style='color: #2196F3'>1. 基礎走力</span>", unsafe_allow_html=True)
-        c1, c2 = st.columns(2)
-        
-        # Mode Selection (OUTSIDE FORM for Reactivity)
+
+    # Scan for GPX files (domestic first, then international)
+    domestic_dir = os.path.join("data", "domestic")
+    intl_dir = os.path.join("data", "international")
+    domestic_files = sorted([os.path.join("domestic", f) for f in os.listdir(domestic_dir) if f.endswith(".gpx")]) if os.path.exists(domestic_dir) else []
+    intl_files = sorted([os.path.join("international", f) for f in os.listdir(intl_dir) if f.endswith(".gpx")]) if os.path.exists(intl_dir) else []
+    gpx_files = domestic_files + intl_files
+    if not gpx_files:
+        st.error("コースファイル（GPX）が見つかりません。data/domestic または data/international に配置してください。")
+        st.stop()
+
+    # ---------- STEP 1：基礎走力 ----------
+    target_time_sec = None
+    with st.container(key="mss-step-1"):
+        st.markdown(step_header_html(1, "基礎走力"), unsafe_allow_html=True)
+        c1, c2 = st.columns([2, 3], vertical_alignment="bottom")
         with c1:
+            st.markdown('<div class="mss-flabel">設定方法</div>', unsafe_allow_html=True)
             target_mode = st.radio(
-                "設定モード", 
+                "設定モード",
                 ["フルマラソンタイム", "VDOT"],
-                horizontal=True,
+                horizontal=True, key="target_mode", label_visibility="collapsed",
                 help="【VDOT】ダニエルズ式の走力指標を直接指定。\n【タイム】目標タイムから逆算してVDOTを決定します。"
             )
-        
-        with st.form(key='pacer_settings'):
-            
-            target_time_sec = None
-            with c2:
-                if vdot_handler:
-                    if target_mode == "VDOT":
+        with c2:
+            if vdot_handler:
+                in_col, eq_col = st.columns([3, 2], vertical_alignment="bottom")
+                if target_mode == "VDOT":
+                    with in_col:
                         selected_vdot_float = st.number_input(
-                            "VDOT (小数点入力可)", 
+                            "VDOT（30.0〜85.0・小数点入力可）",
                             min_value=30.0, max_value=85.0, value=45.0, step=0.1, format="%.2f",
+                            key="vdot_input",
                             help="ダニエルズ式の走力指標(30.0〜85.0)。数値が高いほど走力が高い判定になります。"
                         )
-                        exact_sec = vdot_handler.get_time_for_exact_vdot(selected_vdot_float)
-                        target_time_sec = exact_sec
-                        h = int(exact_sec // 3600)
-                        m = int((exact_sec % 3600) // 60)
-                        s = int(exact_sec % 60)
-                        st.caption(f"相当タイム: {h}:{m:02d}:{s:02d}")
-                    else:
+                    exact_sec = vdot_handler.get_time_for_exact_vdot(selected_vdot_float)
+                    target_time_sec = exact_sec
+                    with eq_col:
+                        st.markdown(equivalent_html("相当タイム", fmt_hms(exact_sec)), unsafe_allow_html=True)
+                else:
+                    with in_col:
                         target_time_str = st.text_input(
-                            "目標タイム (h:mm:ss)", "3:30:00",
+                            "目標タイム（h:mm:ss）", "3:30:00", key="target_time",
                             help="目標とする、または現在の実力のフルマラソンタイムを入力してください。"
                         )
-                        try:
-                            parts = list(map(int, target_time_str.split(':')))
-                            if len(parts) == 3: h, m, s = parts
-                            elif len(parts) == 2: h, m = parts; s = 0
-                            else: raise ValueError
-                            if not (0 <= m <= 59 and 0 <= s <= 59):
-                                raise ValueError
-                            total_sec = h * 3600 + m * 60 + s
-                            # フルマラソンとして現実的な範囲のみ受け付ける
-                            if not (1 * 3600 <= total_sec <= 7 * 3600):
-                                raise ValueError
-                            target_time_sec = total_sec
-                            s_vdot = vdot_handler.get_exact_vdot_from_time(target_time_sec)
-                            st.caption(f"相当 VDOT: {s_vdot:.2f}")
-                        except ValueError:
-                            target_time_sec = None
-                            st.caption("⚠️ h:mm:ss 形式（1:00:00〜7:00:00）で入力してください")
-                else:
-                    st.error("VDOTデータ（data/VDOT一覧表.csv）が見つかりません。実行できません。")
+                    try:
+                        parts = list(map(int, target_time_str.split(':')))
+                        if len(parts) == 3: h, m, s = parts
+                        elif len(parts) == 2: h, m = parts; s = 0
+                        else: raise ValueError
+                        if not (0 <= m <= 59 and 0 <= s <= 59):
+                            raise ValueError
+                        total_sec = h * 3600 + m * 60 + s
+                        # フルマラソンとして現実的な範囲のみ受け付ける
+                        if not (1 * 3600 <= total_sec <= 7 * 3600):
+                            raise ValueError
+                        target_time_sec = total_sec
+                        s_vdot = vdot_handler.get_exact_vdot_from_time(target_time_sec)
+                        with eq_col:
+                            st.markdown(equivalent_html("相当VDOT", f"{s_vdot:.2f}"), unsafe_allow_html=True)
+                    except ValueError:
+                        target_time_sec = None
+                        with eq_col:
+                            st.markdown(equivalent_html("相当VDOT", error="h:mm:ss 形式（1:00:00〜7:00:00）で入力してください"), unsafe_allow_html=True)
+            else:
+                st.error("VDOTデータ（data/VDOT一覧表.csv）が見つかりません。実行できません。")
 
-            st.markdown("---")
+    # ---------- STEP 2：コース・天気 ----------
+    with st.container(key="mss-step-2"):
+        st.markdown(step_header_html(2, "コース・天気"), unsafe_allow_html=True)
 
+        # Advanced Smoothing (Hidden by default, enabled via ?dev=true)
+        is_dev = "dev" in st.query_params
 
-            
-            # Row 2: Course & Wind
-            st.markdown("##### <span style='color: #2196F3'>2. コース・気象条件</span>", unsafe_allow_html=True)
-            
-            # Scan for GPX files (domestic first, then international)
-            domestic_dir = os.path.join("data", "domestic")
-            intl_dir = os.path.join("data", "international")
-            domestic_files = sorted([os.path.join("domestic", f) for f in os.listdir(domestic_dir) if f.endswith(".gpx")]) if os.path.exists(domestic_dir) else []
-            intl_files = sorted([os.path.join("international", f) for f in os.listdir(intl_dir) if f.endswith(".gpx")]) if os.path.exists(intl_dir) else []
-            gpx_files = domestic_files + intl_files
-            if not gpx_files:
-                st.error("コースファイル（GPX）が見つかりません。data/domestic または data/international に配置してください。")
-                st.stop()
-
+        cc1, cc2 = st.columns([1, 1], vertical_alignment="bottom")
+        with cc1:
             selected_gpx = st.selectbox(
-                "コースファイル", gpx_files,
+                "コース", gpx_files,
                 format_func=lambda x: os.path.basename(x).replace(".gpx", ""),
-                help="dataフォルダ内のGPXファイルを選択します。42.195km前後に自動補正されます。"
+                key="course_select",
+                help="国内・海外のコースから選べます。42.195km前後に自動補正されます。"
             )
+        preview_slot = cc2.empty()
 
-            w1, w2, w3 = st.columns(3)
-            with w1:
-                wind_speed = st.slider(
-                    "風速 (m/s)", 0.0, 10.0, 0.0,
-                    help="当日の予報風速。内部計算で地表摩擦や遮蔽効果を考慮し、50%に減衰させて適用します。"
-                )
-            with w2:
-                wind_options = WIND_DIRECTIONS
-                wind_label = st.selectbox(
-                    "風向き", list(wind_options.keys()),
-                    help="風が吹いてくる方向を選択してください。"
-                )
-                wind_dir = wind_options[wind_label]
-            with w3:
+        f1, f2, f3 = st.columns(3)
+        with f1:
+            with st.container(key="mss-field-temp"):
+                temp_head = st.empty()
                 temperature = st.slider(
-                    "気温 (°C)", 
-                    min_value=0, 
-                    max_value=35, 
-                    value=10,
+                    "気温 (°C)", min_value=0, max_value=35, value=10, key="temp_slider",
+                    label_visibility="collapsed",
                     help="レース当日の予報気温。10°C未満では調整なし。10°C以上では気温に応じてタイムが調整されます。"
                 )
+                temp_head.markdown(field_header_html("気温", f"{temperature}", "℃"), unsafe_allow_html=True)
+                if temperature > 10:
+                    st.markdown(field_note_html("10℃を超えるため、気温に応じてタイムを補正します", WARN_COLOR), unsafe_allow_html=True)
+                else:
+                    st.markdown(field_note_html("10℃以下のため気温補正なし"), unsafe_allow_html=True)
+        with f2:
+            with st.container(key="mss-field-wind"):
+                wind_head = st.empty()
+                wind_speed = st.slider(
+                    "風速 (m/s)", 0.0, 10.0, 0.0, key="wind_slider",
+                    label_visibility="collapsed",
+                    help="当日の予報風速。内部計算で地表摩擦や遮蔽効果を考慮し、50%に減衰させて適用します。"
+                )
+                wind_head.markdown(field_header_html("風速", f"{wind_speed:.1f}", "m/s"), unsafe_allow_html=True)
+                st.markdown(field_note_html("予報値を入力（地表の影響を考慮して減衰させて計算）"), unsafe_allow_html=True)
+        with f3:
+            with st.container(key="mss-field-winddir"):
+                wd1, wd2 = st.columns([2, 3], vertical_alignment="center")
+                compass_slot = wd1.empty()
+                with wd2:
+                    wind_options = WIND_DIRECTIONS
+                    wind_label = st.selectbox(
+                        "風向き", list(wind_options.keys()), key="wind_dir_select",
+                        help="風が吹いてくる方向を選択してください。"
+                    )
+                    st.markdown(field_note_html("風が吹いてくる方角（矢印は風の流れ）"), unsafe_allow_html=True)
+                wind_dir = wind_options[wind_label]
+                compass_slot.markdown(compass_html(wind_dir), unsafe_allow_html=True)
 
-            # 標高補正トグル
-            apply_altitude_correction = st.checkbox(
-                "🏔️ 標高補正を適用（Péronnet 1991）",
-                value=True,
-                help="GPX の平均標高（海抜 m）に基づき、有酸素パワーの低下分をタイムに反映します。閾値 500m 未満は影響ゼロ。"
+        # 標高補正トグル
+        apply_altitude_correction = st.toggle(
+            "標高補正を適用（Péronnet et al. 1991）",
+            value=True, key="alt_toggle",
+            help="GPX の平均標高（海抜 m）に基づき、有酸素パワーの低下分をタイムに反映します。閾値 500m 未満は影響ゼロ。"
+        )
+
+        if is_dev:
+            smoothing_m = st.slider(
+                "詳細設定: 標高平滑化範囲 (m) [開発者用]",
+                min_value=100, max_value=200, value=130, step=5,
+                help="値を大きくすると、細かい坂を無視して滑らかにします。"
             )
+            altitude_threshold_m = st.slider(
+                "詳細設定: 標高補正の閾値 (m) [開発者用]",
+                min_value=0, max_value=1500, value=500, step=50,
+                help="この値以下の平均標高は補正係数 1.0（補正ゼロ）。デフォルト 500m。"
+            )
+        else:
+            smoothing_m = 130  # Default value
+            altitude_threshold_m = 500  # Default value
 
-            # Advanced Smoothing (Hidden by default, enabled via ?dev=true)
-            # Check for query params (Streamlit 1.30+ uses st.query_params)
-            is_dev = "dev" in st.query_params
-            
-            if is_dev:
-                smoothing_m = st.slider(
-                    "詳細設定: 標高平滑化範囲 (m) [開発者用]",
-                    min_value=100, max_value=200, value=130, step=5,
-                    help="値を大きくすると、細かい坂を無視して滑らかにします。"
-                )
-                altitude_threshold_m = st.slider(
-                    "詳細設定: 標高補正の閾値 (m) [開発者用]",
-                    min_value=0, max_value=1500, value=500, step=50,
-                    help="この値以下の平均標高は補正係数 1.0（補正ゼロ）。デフォルト 500m。"
-                )
-            else:
-                smoothing_m = 130  # Default value
-                altitude_threshold_m = 500  # Default value
-            
-            st.markdown("---")
-            
+        # 選択中コースのプレビュー（GPX解析はキャッシュ）
+        try:
+            pv_km, pv_elev, pv_gain, pv_mean = course_preview(selected_gpx, smoothing_m)
+            preview_slot.markdown(course_preview_html(pv_km, pv_elev, pv_gain, pv_mean), unsafe_allow_html=True)
+        except Exception:
+            preview_slot.empty()
 
+    # ---------- STEP 3：レース戦略 ----------
+    with st.container(key="mss-step-3"):
+        st.markdown(step_header_html(3, "レース戦略"), unsafe_allow_html=True)
+        split_map = SPLIT_OPTIONS
+        st.markdown('<div class="mss-flabel" style="color:#E8EDF3;font-size:14px;font-weight:500">ペース配分</div>', unsafe_allow_html=True)
+        split_label = st.radio(
+            "スプリット配分", list(split_map.keys()), key="split_choice",
+            horizontal=True, label_visibility="collapsed",
+            captions=["一定ペースで押す", "前半に貯金して後半粘る", "後半にペースを上げる"],
+            help="ペース配分の傾向を選びます。\n【イーブン】一定ペース\n【ポジティブ】前半速く後半粘る\n【ネガティブ】後半にペースアップ"
+        )
+        with st.container(key="mss-field-hill"):
+            hill_head = st.empty()
+            hill_power_param = st.slider(
+                "坂道強度 (平地比 %)", min_value=70, max_value=130, value=100, step=5,
+                key="hill_slider", label_visibility="collapsed",
+                help="100%より高いと坂で頑張り、低いと休みます"
+            )
+            hill_tag = "坂では抑える" if hill_power_param < 100 else ("坂で攻める" if hill_power_param > 100 else "平地と同じ強度")
+            hill_head.markdown(field_header_html("坂道での頑張り度（平地比）", f"{hill_power_param}", "%", hill_tag), unsafe_allow_html=True)
+            st.markdown(field_note_html("70% 坂では抑える ／ 100% 平地と同じ ／ 130% 坂で攻める"), unsafe_allow_html=True)
 
-            # Row 3: Strategy
-            st.markdown("##### <span style='color: #2196F3'>3. レース戦略</span>", unsafe_allow_html=True)
-            s1, s2 = st.columns(2)
-            with s1:
-                split_map = SPLIT_OPTIONS
-                split_label = st.selectbox(
-                    "スプリット配分", list(split_map.keys()),
-                    help="ペース配分の傾向を選びます。\n【イーブン】一定ペース\n【ポジティブ】前半速く後半粘る\n【ネガティブ】後半にペースアップ"
-                )
-            
-            with s2:
-                hill_power_param = st.slider(
-                    "坂道強度 (平地比 %)", 
-                    min_value=70, max_value=130, value=100, step=5,
-                    help="100%より高いと坂で頑張り、低いと休みます"
-                )
-            
-            submit_btn = st.form_submit_button("🚀 シミュレーション実行", type="primary")
-    
+    submit_btn = st.button("シミュレーションを実行 →", type="primary", key="run_sim", use_container_width=True)
 
-    
     pacing_preference = split_map[split_label]
 
     # --- Calculation Engine (Runs ONLY on Submit) ---
@@ -501,7 +457,6 @@ def main():
         course_name = os.path.basename(meta['course_name']).replace('.gpx', '')
 
         # --- v1.8 結果画面：表示用の値（計算値は変えず、既存の出力から整形するだけ） ---
-        st.markdown(global_css(), unsafe_allow_html=True)
         goal_diff = goal_diff_sec(total_seconds, meta['base_time_sec'])
         difficulty = total_seconds / meta['base_time_sec']
         flat_pace_sec = 1000.0 / meta['base_speed_ms']
