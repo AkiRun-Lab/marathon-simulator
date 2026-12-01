@@ -83,7 +83,7 @@ def global_css():
         f".mss-bar{{height:10px;border-radius:5px;background:{BORDER}}}",
         ".mss-bar > div{height:10px;border-radius:5px}",
         # Streamlit 要素のカード化（st.container(key=...) が付与するクラス）
-        f".st-key-mss-chart-card,.st-key-mss-splits-card,.st-key-mss-map-card{{background:{CARD};border-radius:16px;padding:22px 26px 14px;box-sizing:border-box}}",
+        f".st-key-mss-chart-card,.st-key-mss-splits-card,.st-key-mss-map-card,.st-key-mss-chart-card-elev,.st-key-mss-chart-card-gap{{background:{CARD};border-radius:16px;padding:22px 26px 14px;box-sizing:border-box}}",
         # 5km/1km 切替（st.radio をピル型に）
         ".st-key-split_unit [role=radiogroup]{display:inline-flex;gap:4px;padding:3px;background:#0B0F17;border-radius:999px;float:right}",
         ".st-key-split_unit label[data-baseweb=radio]{margin:0;padding:0 16px;min-height:36px;border-radius:999px;cursor:pointer;align-items:center}",
@@ -103,7 +103,7 @@ def global_css():
         ".mss-time{font-size:60px}",
         ".mss-metric-v{font-size:28px}",
         ".mss-course{font-size:20px}",
-        ".st-key-mss-chart-card,.st-key-mss-splits-card,.st-key-mss-map-card{padding:16px 12px 10px}",
+        ".st-key-mss-chart-card,.st-key-mss-splits-card,.st-key-mss-map-card,.st-key-mss-chart-card-elev,.st-key-mss-chart-card-gap{padding:16px 12px 10px}",
         ".mss-tbl{min-width:0}",
         ".mss-tr{grid-template-columns:76px 46px minmax(24px,1fr) 46px 66px;gap:8px}",
         ".mss-col-lap{display:none}",
@@ -320,6 +320,10 @@ def input_css():
         # スライダーのつまみ上の数値は見出し側に大きく出すので隠す
         '[class*="st-key-mss-field-"] [data-testid=stSliderThumbValue]{display:none}',
         '[class*="st-key-mss-field-"] [data-testid=stSliderTickBarMin],[class*="st-key-mss-field-"] [data-testid=stSliderTickBarMax]{font-family:' + FONT_NUM + '}',
+        # コース比較の「比較する」ボタン
+        f".st-key-compare_btn button{{min-height:42px;border-radius:12px;background:{TEXT};border:0}}",
+        f".st-key-compare_btn button p{{font-weight:700;color:{BG}}}",
+        ".st-key-compare_btn button:hover{background:#FFFFFF;border:0}",
         # 実行ボタン
         f".st-key-run_sim button{{min-height:60px;border-radius:16px;background:{ACCENT};border:0;color:{BG}}}",
         f".st-key-run_sim button p{{font-size:18px;font-weight:700;color:{BG}}}",
@@ -402,5 +406,118 @@ def course_preview_html(km, elev, gain_m, mean_elev_m):
         '<div class="stats">',
         f'<div><div class="mss-label">獲得標高</div><div class="v">{int(round(gain_m))}<small> m</small></div></div>',
         f'<div><div class="mss-label">平均標高</div><div class="v">{int(round(mean_elev_m))}<small> m</small></div></div>',
+        '</div></div>',
+    )
+
+
+# ---------------------------------------------------------------------------
+# 補正の根拠・コース比較・CTA③（v1.8 Phase 1 STEP F）
+# ---------------------------------------------------------------------------
+
+def _md_bold(text):
+    """エスケープ後、**太字** を <b> に変換する（注記文言用）。"""
+    import re
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", _e(text))
+
+
+def adjustment_notes_html(items):
+    """気温・標高補正の注記カード。items: [(kind, text)]  kind: info / warn / danger / caption"""
+    if not items:
+        return ""
+    colors = {"info": TEXT_SUB, "warn": "#F5C451", "danger": "#FF6B6B", "caption": MUTED}
+    sizes = {"info": "14px", "warn": "14px", "danger": "14px", "caption": "12px"}
+    rows = "".join(
+        f'<div style="font-size:{sizes.get(k, "14px")};color:{colors.get(k, TEXT_SUB)};line-height:1.7;margin:2px 0">{_md_bold(t)}</div>'
+        for k, t in items
+    )
+    return _j(
+        '<div class="mss-card" style="padding:18px 24px">',
+        '<div class="mss-label" style="font-weight:700;letter-spacing:0.08em;margin-bottom:6px">補正の内訳と根拠</div>',
+        rows, '</div>',
+    )
+
+
+def compare_head_html():
+    return _j(
+        '<div style="margin:28px 0 8px">',
+        '<div class="mss-h2" role="heading" aria-level="2" style="font-size:24px">コース比較</div>',
+        f'<div style="font-size:14px;color:{TEXT_SUB};margin-top:4px">気温・風・ペース配分は今の条件のまま、別のコースで走った場合と比べます。</div>',
+        '</div>',
+    )
+
+
+def current_course_chip_html(name):
+    return _j(
+        '<div class="mss-flabel">今のコース</div>',
+        f'<div style="display:flex;align-items:center;gap:10px;min-height:40px;padding:0 14px;border-radius:10px;background:{CARD_INNER}">',
+        f'<span style="width:12px;height:12px;border-radius:50%;background:{ACCENT};flex:0 0 auto"></span>',
+        f'<span style="font-size:15px;font-weight:500;color:{TEXT}">{_e(name)}</span></div>',
+    )
+
+
+def compare_verdict_html(*, compare_name, current_name, diff_sec, current_time, compare_time):
+    a = abs(int(diff_sec))
+    amount = f"{a // 60}:{a % 60:02d}" if a >= 60 else f"{a}秒"
+    if diff_sec < 0:
+        lead, word, word_color, tail = f"{compare_name}なら", "速い", COMPARE, "PR狙いにおすすめのコースです"
+        num = amount
+    elif diff_sec > 0:
+        lead, word, word_color, tail = f"{compare_name}は", "遅い", WARN, f"記録狙いなら {current_name} がおすすめです"
+        num = amount
+    else:
+        lead, word, word_color, tail = "", "同等", TEXT, "両コースのタイムは同等です"
+        num = ""
+    num_html = f'<span class="mss-num" style="font-size:64px;line-height:1;font-weight:700;color:{word_color}">{_e(num)}</span>' if num else ""
+    return _j(
+        f'<div class="mss-card" style="border:1px solid #2B5B6E">',
+        '<div class="mss-row">',
+        '<div style="display:flex;flex-direction:column;gap:6px">',
+        f'<div style="font-size:14px;color:{TEXT_SUB}">{_e(lead)}</div>',
+        f'<div style="display:flex;align-items:baseline;gap:12px">{num_html}<span style="font-size:22px;font-weight:700;color:{TEXT}">{_e(word)}</span></div>',
+        f'<div style="font-size:14px;color:{TEXT_SUB}">{_e(tail)}</div>',
+        '</div>',
+        '<div style="display:flex;gap:28px">',
+        f'<div><div class="mss-label">今のコース</div><div class="mss-num" style="font-size:34px;font-weight:600;color:{ACCENT}">{_e(current_time)}</div></div>',
+        f'<div><div class="mss-label">比べるコース</div><div class="mss-num" style="font-size:34px;font-weight:600;color:{COMPARE}">{_e(compare_time)}</div></div>',
+        '</div></div></div>',
+    )
+
+
+def compare_table_html(rows):
+    """rows: [{label, a, b, pct_a, pct_b, delta, delta_color}]"""
+    def bar(pct, color):
+        return (f'<div style="flex:1 1 auto;height:10px;border-radius:5px;background:{BORDER}">'
+                f'<div style="height:10px;border-radius:5px;width:{max(min(float(pct), 100.0), 2.0):.1f}%;background:{color}"></div></div>')
+    body = "".join(_j(
+        '<div style="display:grid;grid-template-columns:minmax(84px,130px) minmax(0,1fr) 76px;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid #1A2230">',
+        f'<span style="font-size:14px;color:{TEXT_SUB}">{_e(r["label"])}</span>',
+        '<div style="display:flex;flex-direction:column;gap:6px">',
+        f'<div style="display:flex;align-items:center;gap:10px">{bar(r["pct_a"], ACCENT)}<span class="mss-num" style="width:76px;text-align:right;font-size:17px;font-weight:600;color:{TEXT}">{_e(r["a"])}</span></div>',
+        f'<div style="display:flex;align-items:center;gap:10px">{bar(r["pct_b"], COMPARE)}<span class="mss-num" style="width:76px;text-align:right;font-size:17px;font-weight:600;color:{TEXT}">{_e(r["b"])}</span></div>',
+        '</div>',
+        f'<span class="mss-num" style="text-align:right;font-size:17px;font-weight:600;color:{r["delta_color"]}">{_e(r["delta"])}</span>',
+        '</div>',
+    ) for r in rows)
+    legend = _j(
+        f'<div style="display:flex;flex-wrap:wrap;gap:18px;padding-top:10px;font-size:13px;color:{TEXT_SUB}">',
+        f'<span style="display:flex;gap:6px;align-items:center"><span style="width:16px;height:6px;border-radius:3px;background:{ACCENT}"></span>今のコース（上段）</span>',
+        f'<span style="display:flex;gap:6px;align-items:center"><span style="width:16px;height:6px;border-radius:3px;background:{COMPARE}"></span>比べるコース（下段）</span>',
+        '</div>',
+    )
+    return _j('<div class="mss-card">', '<div class="mss-h2" role="heading" aria-level="3" style="margin-bottom:6px">数値で比べる</div>',
+              body, legend, '</div>')
+
+
+def store_cta_html(url):
+    """CTA③（コース比較の後・Amazonストアトップ固定・アソシエイト表記つき）。"""
+    return _j(
+        f'<div class="mss-card" style="background:{CARD_INNER};margin-top:24px"><div class="mss-row">',
+        '<div class="mss-row-text">',
+        f'<div style="font-size:12px;font-weight:700;letter-spacing:0.08em;color:{ACCENT}">ランナーに人気</div>',
+        '<div class="t" style="font-size:21px">PB更新に効くシューズ＆ギア</div>',
+        '<div class="d">私が実走で検証して使っているシューズ・ウェア・補給を、用途別にAmazonのおすすめリストにまとめました。自分に合う一足を探す入口にどうぞ。</div>',
+        f'<div style="font-size:12px;color:{MUTED};margin-top:4px">※ Amazonのアソシエイトとして適格販売により収入を得ています</div>',
+        '</div>',
+        f'<a class="mss-btn" style="min-height:52px;font-size:15px" href="{_e(url)}" target="_blank" rel="noopener noreferrer sponsored">🛒 おすすめギア一覧（Amazon）を見る ›</a>',
         '</div></div>',
     )

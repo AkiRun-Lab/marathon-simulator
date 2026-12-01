@@ -94,3 +94,73 @@ def legend_html(accent=ACCENT):
         f'<span style="display:flex;gap:6px;align-items:center"><span style="width:12px;height:12px;border-radius:3px;background:{accent}"></span>ペースが落ちる区間（平均より3秒/km以上遅い）</span>'
         '</div>'
     )
+
+
+def _base_layout(height):
+    return dict(
+        paper_bgcolor=CARD, plot_bgcolor=CARD,
+        margin=dict(l=8, r=8, t=8, b=28), height=height,
+        font=dict(family=FONT_FAMILY, color=MUTED, size=13),
+        hoverlabel=dict(bgcolor="#0B0F17", bordercolor="#33415A",
+                        font=dict(family=FONT_FAMILY, color=TEXT)),
+        showlegend=False, dragmode=False,
+    )
+
+
+def elevation_overlay_figure(curr_df, comp_df, curr_name, comp_name,
+                             accent=ACCENT, compare_color="#5BC0DE"):
+    """2コースの相対標高（始点=0）を重ねた図。"""
+    k1, e1 = downsample_profile(curr_df)
+    k2, e2 = downsample_profile(comp_df)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=k2, y=e2, mode="lines", line=dict(color=compare_color, width=3),
+                             name=comp_name, hovertemplate=f"{comp_name}<br>%{{x:.1f}}km  %{{y:+.0f}}m<extra></extra>"))
+    fig.add_trace(go.Scatter(x=k1, y=e1, mode="lines", line=dict(color=accent, width=3),
+                             name=curr_name, hovertemplate=f"{curr_name}<br>%{{x:.1f}}km  %{{y:+.0f}}m<extra></extra>"))
+    lo = float(min(np.min(e1), np.min(e2)))
+    hi = float(max(np.max(e1), np.max(e2)))
+    span = max(hi - lo, MIN_ELEV_SPAN_M)
+    mid = (hi + lo) / 2
+    end = float(max(k1[-1], k2[-1]))
+    ticks = list(range(0, int(end) + 1, 10))
+    fig.update_layout(**_base_layout(260))
+    fig.update_layout(
+        margin=dict(l=56, r=12, t=8, b=28),
+        hovermode="x unified",
+        xaxis=dict(range=[0, end], tickvals=ticks, ticktext=[str(t) for t in ticks[:-1]] + [f"{ticks[-1]} km"],
+                   showgrid=False, zeroline=False, fixedrange=True),
+        yaxis=dict(range=[mid - span * 0.65, mid + span * 0.65], ticksuffix="m", gridcolor="#1E2836",
+                   zeroline=False, fixedrange=True),
+    )
+    return fig
+
+
+def cumulative_gap_figure(km, gap, compare_color="#5BC0DE", slower_color="#FF9F6B"):
+    """累積タイム差（比較コース − 今のコース）。下にいくほど比較コースが速い。"""
+    km = np.asarray(km, dtype=float)
+    gap = np.asarray(gap, dtype=float)
+    final = float(gap[-1]) if len(gap) else 0.0
+    color = compare_color if final <= 0 else slower_color
+    fill = "rgba(91,192,222,0.25)" if final <= 0 else "rgba(255,159,107,0.25)"
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=km, y=gap, mode="lines", line=dict(color=color, width=3),
+                             fill="tozeroy", fillcolor=fill,
+                             hovertemplate="%{x:.1f}km  差 %{y:+.0f}秒<extra></extra>"))
+    a = abs(int(round(final)))
+    sign = "−" if final < 0 else ("+" if final > 0 else "±")
+    label = f"{sign}{a // 60}:{a % 60:02d}"
+    span = max(float(np.max(np.abs(gap))) if len(gap) else 0.0, 10.0)
+    end = float(km[-1]) if len(km) else 42.195
+    ticks = list(range(0, int(end) + 1, 10))
+    fig.update_layout(**_base_layout(240))
+    fig.update_layout(
+        margin=dict(l=56, r=12, t=8, b=28),
+        annotations=[dict(x=end, y=final, text=f"<b>{label}</b>", showarrow=False,
+                          xanchor="right", yanchor="top" if final <= 0 else "bottom",
+                          font=dict(family=FONT_FAMILY, size=20, color=color))],
+        xaxis=dict(range=[0, end], tickvals=ticks, ticktext=[str(t) for t in ticks[:-1]] + [f"{ticks[-1]} km"],
+                   showgrid=False, zeroline=False, fixedrange=True),
+        yaxis=dict(range=[-span * 1.25, span * 1.25], ticksuffix="秒", gridcolor="#1E2836",
+                   zeroline=True, zerolinecolor="#4A5568", fixedrange=True),
+    )
+    return fig

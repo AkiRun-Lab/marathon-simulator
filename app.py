@@ -18,13 +18,18 @@ from lib.shoe_finder import build_shoe_finder_url
 from lib.result_view import (
     WIND_DIRECTIONS, SPLIT_OPTIONS, aggregate_splits, slow_segment_flags, goal_diff_sec,
     fmt_hms, fmt_pace, fmt_signed_ms, wind_label_from_degrees, split_short_label, build_split_rows,
+    cumulative_gap,
 )
 from lib.ui_components import (
     global_css, hero_card_html, shoe_finder_card_html, splits_table_html, gadget_cta_html,
     input_css, title_html, step_header_html, field_header_html, field_note_html,
     equivalent_html, compass_html, course_preview_html, WARN as WARN_COLOR,
+    adjustment_notes_html, compare_head_html, current_course_chip_html, compare_verdict_html,
+    compare_table_html, store_cta_html,
 )
-from lib.charts import course_pace_figure, legend_html as chart_legend_html
+from lib.charts import (
+    course_pace_figure, legend_html as chart_legend_html, elevation_overlay_figure, cumulative_gap_figure,
+)
 
 # Version
 __version__ = "1.7.1"
@@ -500,43 +505,34 @@ def main():
         if shoe_finder_url:
             st.markdown(shoe_finder_card_html(shoe_finder_url), unsafe_allow_html=True)
 
-        # Temperature Adjustment Info
+        # --- 補正の内訳と根拠（気温・標高。文言と表示条件は従来どおり） ---
+        note_items = []
         if meta['temperature'] > 10:
             delay_min = meta['temp_delay_min']
             temp = meta['temperature']
-            base_time_sec = meta['base_time_sec']
-            
-            # 補正情報の表示
-            st.info(f"""
-🌡️ **気温補正適用済み**: {temp}°C の条件で、約 **{delay_min:.1f}分** の遅延を考慮した予想タイムです。
-
-※ 10°C（最適気温）の場合、約 **{delay_min:.1f}分** 短縮される見込みです。
-            """)
-            
-            # 警告メッセージ
+            note_items.append(("info", f"🌡️ **気温補正適用済み**：{temp}°C の条件で、約 **{delay_min:.1f}分** の遅延を考慮した予想タイムです。"))
+            note_items.append(("info", f"※ 10°C（最適気温）の場合、約 **{delay_min:.1f}分** 短縮される見込みです。"))
             warning = get_temperature_warning(temp)
             if warning:
                 if temp >= 30:
-                    st.error(warning)
+                    note_items.append(("danger", warning))
                 elif temp >= 25:
-                    st.warning(warning)
-            
-            # 免責文言
-            st.caption("⚠️ この調整値は学術研究に基づく統計的推定です。個人差や当日のコンディションにより実際のタイムは異なる場合があります。")
-
-        # Altitude Adjustment Info
+                    note_items.append(("warn", warning))
+            note_items.append(("caption", "⚠️ この調整値は学術研究に基づく統計的推定です。個人差や当日のコンディションにより実際のタイムは異なる場合があります。"))
         if meta.get('altitude_correction_applied'):
             mean_elev = meta.get('mean_elevation', 0.0)
             alt_delay = meta.get('altitude_delay_min', 0.0)
             if alt_delay > 0.0:
-                st.info(f"🏔️ **標高補正適用済み**：平均標高 {int(mean_elev)}m → 約 **{alt_delay:.1f}分** の遅延を考慮した予想タイムです。")
+                note_items.append(("info", f"🏔️ **標高補正適用済み**：平均標高 {int(mean_elev)}m → 約 **{alt_delay:.1f}分** の遅延を考慮した予想タイムです。"))
             else:
                 applied_threshold = int(meta.get('altitude_threshold_m', 500))
-                st.info(f"🏔️ **標高補正適用済み**：平均標高 {int(mean_elev)}m（{applied_threshold}m 以下のため影響なし）")
+                note_items.append(("info", f"🏔️ **標高補正適用済み**：平均標高 {int(mean_elev)}m（{applied_threshold}m 以下のため影響なし）"))
             warning = get_altitude_warning(mean_elev)
             if warning:
-                st.warning(warning)
-            st.caption("⚠️ 標高補正は非高地順化ランナーを想定した理論値です（Péronnet et al. 1991）。高地に慣れたランナーへの影響は小さくなります。")
+                note_items.append(("warn", warning))
+            note_items.append(("caption", "⚠️ 標高補正は非高地順化ランナーを想定した理論値です（Péronnet et al. 1991）。高地に慣れたランナーへの影響は小さくなります。"))
+        if note_items:
+            st.markdown(adjustment_notes_html(note_items), unsafe_allow_html=True)
 
         # --- ペース × コース起伏（5km区間ごとに塗り分け・区間ペースを書き込み） ---
         splits_5km = aggregate_splits(df_high_res, 5)
@@ -628,21 +624,27 @@ def main():
         # CTA② ラップ表の下 - ランニングギア・ガジェットCTA（分岐なしの固定訴求）
         st.markdown(gadget_cta_html(AMAZON_GADGET_LIST_URL), unsafe_allow_html=True)
 
-        # --- Course Comparison Section ---
-        st.divider()
-        st.subheader("📊 コース比較")
-        st.markdown("現在の設定条件（気象・レース戦略）を維持したまま、別コースのシミュレーション結果と比較します。")
-        
+        # --- Course Comparison Section（v1.8：VS形式・数値バー・起伏の重ね合わせ・累積タイム差） ---
+        st.markdown(compare_head_html(), unsafe_allow_html=True)
+
         current_course = meta['course_name']
+        current_name = os.path.basename(current_course).replace('.gpx', '')
         compare_files = [f for f in gpx_files if f != current_course]
-        
+
         if compare_files:
-            compare_gpx = st.selectbox(
-                "比較対象のコース", compare_files,
-                format_func=lambda x: os.path.basename(x).replace(".gpx", "")
-            )
-            
-            if st.button("コース比較を実行", key="compare_btn"):
+            with st.container(key="mss-step-compare"):
+                sel1, sel2, sel3 = st.columns([4, 4, 2], vertical_alignment="bottom")
+                with sel1:
+                    st.markdown(current_course_chip_html(current_name), unsafe_allow_html=True)
+                with sel2:
+                    compare_gpx = st.selectbox(
+                        "比べるコース", compare_files, key="compare_select",
+                        format_func=lambda x: os.path.basename(x).replace(".gpx", "")
+                    )
+                with sel3:
+                    run_compare = st.button("比較する", key="compare_btn", use_container_width=True)
+
+            if run_compare:
                 # Load comparison course（読み込めない場合は明示エラー）
                 comp_gpx_path = os.path.join("data", compare_gpx)
                 if not os.path.exists(comp_gpx_path):
@@ -659,7 +661,7 @@ def main():
                 if not comp_data.segments:
                     st.error(f"比較コースに座標データがありません: {compare_gpx}")
                     st.stop()
-                
+
                 # 標高補正は比較先コース自身の平均標高で再計算する（気温補正は気象条件なので共通）
                 comp_target_sec = meta.get('temp_adjusted_time_sec', meta['target_time_sec'])
                 comp_mean_elev = comp_data.calculate_mean_elevation()
@@ -679,7 +681,7 @@ def main():
                     hill_preference=meta['hill_param'],
                     pacing_preference=meta['pacing_pref']
                 )
-                
+
                 comp_df = comp_strategy.generate_pace_table(comp_data, interval_meters=5)
                 comp_total = comp_df['time_sec'].sum()
                 comp_gain = comp_data.calculate_elevation_gain()
@@ -697,119 +699,72 @@ def main():
             compare_result = st.session_state.get('compare_result')
             if compare_result and compare_result.get('base_course') == current_course:
                 compare_gpx = compare_result['compare_gpx']
+                comp_df = compare_result['comp_df']
                 comp_total = compare_result['comp_total']
                 comp_gain = compare_result['comp_gain']
                 comp_mean_elev = compare_result['comp_mean_elev']
-            
-                # Compare Times
+                compare_name = os.path.basename(compare_gpx).replace('.gpx', '')
+
                 # Use int() to ensure consistency with displayed formatted times
                 diff_sec = int(comp_total) - int(total_seconds)
-                sign = "+" if diff_sec >= 0 else "-"
-                abs_diff = abs(diff_sec)
-                diff_m = int(abs_diff // 60)
-                diff_s = int(abs_diff % 60)
-                diff_str = f"{sign}{diff_m}分{diff_s}秒"
-            
-                ch = int(comp_total // 3600)
-                cm = int((comp_total % 3600) // 60)
-                cs = int(comp_total % 60)
-                comp_time_fmt = f"{ch}:{cm:02d}:{cs:02d}"
-            
-                # Calculate Metrics for Comparison
-            
+                comp_time_fmt = fmt_hms(comp_total)
+
                 # コース難易度 = シミュレーション結果 / 目標タイム
                 curr_difficulty = total_seconds / meta['base_time_sec']
                 comp_difficulty = comp_total / meta['base_time_sec']
-            
                 curr_gain = meta.get('elevation_gain', 0)
-            
-                # Display Results with Metrics
-                c1, c2 = st.columns(2)
-            
                 curr_mean_elev = meta.get('mean_elevation', 0.0)
 
-                # Current
-                c1.markdown(f"### {os.path.basename(current_course).replace('.gpx', '')}")
-                c1.metric("予想タイム", formatted_time)
-                c1.metric("獲得標高", f"{int(curr_gain)}m")
-                c1.metric("平均標高", f"{int(curr_mean_elev)}m")
-                c1.metric("コース難易度", f"{curr_difficulty:.4g}")
+                st.markdown(compare_verdict_html(
+                    compare_name=compare_name, current_name=current_name, diff_sec=diff_sec,
+                    current_time=formatted_time, compare_time=comp_time_fmt,
+                ), unsafe_allow_html=True)
 
-                # Comparison
-                c2.markdown(f"### {os.path.basename(compare_gpx).replace('.gpx', '')}")
-                c2.metric("予想タイム", comp_time_fmt, delta=diff_str, delta_color="inverse")
-                c2.metric("獲得標高", f"{int(comp_gain)}m", delta=f"{int(comp_gain - curr_gain)}m", delta_color="off")
-                c2.metric("平均標高", f"{int(comp_mean_elev)}m", delta=f"{int(comp_mean_elev - curr_mean_elev)}m", delta_color="off")
-                diff_difficulty = comp_difficulty - curr_difficulty
-                c2.metric("コース難易度", f"{comp_difficulty:.4g}", delta=f"{diff_difficulty:+.4g}", delta_color="off")
-            
-                # Recommendation Comment based on time difference
-                st.divider()
-                compare_name = os.path.basename(compare_gpx).replace('.gpx', '')
-                current_name = os.path.basename(current_course).replace('.gpx', '')
-            
-                if diff_sec < 0:
-                    # Comparison course is faster
-                    faster_time = f"{diff_m}分{diff_s}秒" if diff_m > 0 else f"{diff_s}秒"
-                    st.success(f"🏆 **{compare_name}なら {faster_time} 速い！** PR狙いにおすすめです")
-                elif diff_sec > 0:
-                    # Current course is faster
-                    slower_time = f"{diff_m}分{diff_s}秒" if diff_m > 0 else f"{diff_s}秒"
-                    st.warning(f"⚠️ **{compare_name}は {slower_time} 遅い** 記録狙いなら {current_name} がおすすめ")
-                else:
-                    st.info(f"⏱️ **両コースのタイムは同等です**")
+                def _pct(a, b):
+                    m = max(abs(a), abs(b), 1e-9)
+                    return abs(a) / m * 100.0, abs(b) / m * 100.0
+
+                def _signed(v, unit="", digits=0):
+                    if digits:
+                        s = f"{v:+.{digits}f}"
+                    else:
+                        s = f"{int(round(v)):+d}"
+                    return s.replace("-", "−").replace("+0" + unit, "±0" + unit) + unit
+
+                t_a, t_b = _pct(total_seconds, comp_total)
+                g_a, g_b = _pct(curr_gain, comp_gain)
+                e_a, e_b = _pct(curr_mean_elev, comp_mean_elev)
+                d_a, d_b = _pct(curr_difficulty, comp_difficulty)
+                time_color = "#5BC0DE" if diff_sec < 0 else ("#FF9F6B" if diff_sec > 0 else "#8B97A8")
+                st.markdown(compare_table_html([
+                    {"label": "予想タイム", "a": formatted_time, "b": comp_time_fmt, "pct_a": t_a, "pct_b": t_b,
+                     "delta": fmt_signed_ms(diff_sec), "delta_color": time_color},
+                    {"label": "獲得標高", "a": f"{int(curr_gain)}m", "b": f"{int(comp_gain)}m", "pct_a": g_a, "pct_b": g_b,
+                     "delta": _signed(int(comp_gain) - int(curr_gain), "m"), "delta_color": "#8B97A8"},
+                    {"label": "平均標高", "a": f"{int(curr_mean_elev)}m", "b": f"{int(comp_mean_elev)}m", "pct_a": e_a, "pct_b": e_b,
+                     "delta": _signed(int(comp_mean_elev) - int(curr_mean_elev), "m"), "delta_color": "#8B97A8"},
+                    {"label": "コース難易度", "a": f"{curr_difficulty:.4g}", "b": f"{comp_difficulty:.4g}", "pct_a": d_a, "pct_b": d_b,
+                     "delta": f"{comp_difficulty - curr_difficulty:+.3f}".replace("-", "−"), "delta_color": "#8B97A8"},
+                ]), unsafe_allow_html=True)
+
+                with st.container(key="mss-chart-card-elev"):
+                    st.markdown('<div class="mss-h2" role="heading" aria-level="3" style="margin-bottom:4px">起伏を重ねて比べる</div>'
+                                '<div class="mss-label">始点を0mとした相対標高</div>', unsafe_allow_html=True)
+                    st.plotly_chart(elevation_overlay_figure(df_high_res, comp_df, current_name, compare_name),
+                                    use_container_width=True, theme=None, config={"displayModeBar": False})
+
+                gap_km, gap_sec = cumulative_gap(df_high_res, comp_df)
+                with st.container(key="mss-chart-card-gap"):
+                    st.markdown('<div class="mss-h2" role="heading" aria-level="3" style="margin-bottom:4px">どこで差がつくか</div>'
+                                '<div class="mss-label">比べるコースとの累積タイム差（下にいくほど比べるコースが速い）</div>', unsafe_allow_html=True)
+                    st.plotly_chart(cumulative_gap_figure(gap_km, gap_sec),
+                                    use_container_width=True, theme=None, config={"displayModeBar": False})
 
         else:
             st.caption("比較できる他のGPXファイルがありません。")
 
-        # CTA③ コース比較後 - メインCTA（Amazonストア・ゴールドカード）
-        st.markdown(f"""
-<div style="
-    background: linear-gradient(135deg, #F4C66B 0%, #E0A23D 100%);
-    border-radius: 16px;
-    padding: 2rem 1.5rem 1.6rem;
-    margin: 1.8rem 0 0.8rem;
-    text-align: center;
-    position: relative;
-    overflow: hidden;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-">
-    <div style="
-        position: absolute;
-        top: -1px;
-        left: 50%;
-        transform: translateX(-50%);
-        background: linear-gradient(135deg, #FF6B6B, #FF4757);
-        color: white;
-        padding: 0.25rem 1.2rem;
-        border-radius: 0 0 8px 8px;
-        font-size: 0.72rem;
-        font-weight: bold;
-        letter-spacing: 0.5px;
-    ">🔥 ランナーに人気</div>
-    <p style="font-size: 2.2rem; margin: 1.1rem 0 0.2rem;">👟</p>
-    <p style="color: #1F3A6B; font-weight: 800; font-size: clamp(1.15rem, 4.6vw, 1.5rem); margin: 0 0 0.5rem;">
-        PB更新に効くシューズ＆ギア
-    </p>
-    <p style="color: #4a3b14; font-size: clamp(0.85rem, 3.2vw, 0.98rem); line-height: 1.6; margin: 0 auto 1.3rem; max-width: 34em;">
-        私が実走で検証して使っているシューズ・ウェア・補給を、用途別にAmazonのおすすめリストにまとめました。自分に合う一足を探す入口にどうぞ。
-    </p>
-    <a href="{AMAZON_STORE_URL}" target="_blank" rel="noopener noreferrer sponsored" style="
-        display: inline-block;
-        background: #1F3A6B;
-        color: #ffffff;
-        padding: 0.95rem 2.4rem;
-        border-radius: 10px;
-        text-decoration: none;
-        font-weight: 800;
-        font-size: clamp(1rem, 3.8vw, 1.2rem);
-        box-shadow: 0 5px 16px rgba(0, 0, 0, 0.3);
-    ">🛒 おすすめギア一覧（Amazon）を見る ›</a>
-    <p style="color: #5a4a1f; font-size: 0.72rem; margin: 1rem 0 0;">
-        ※ Amazonのアソシエイトとして適格販売により収入を得ています
-    </p>
-</div>
-""", unsafe_allow_html=True)
+        # CTA③ コース比較後 - メインCTA（Amazonストアトップ・アソシエイト表記つき）
+        st.markdown(store_cta_html(AMAZON_STORE_URL), unsafe_allow_html=True)
 
     # --- App Info (Manual Summary) ---
     st.divider()
