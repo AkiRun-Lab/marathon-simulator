@@ -170,3 +170,47 @@ def downsample_profile(df, step_km=0.1, interval_m=INTERVAL_M):
     elev = relative_elevation(df, interval_m)
     grid = np.arange(0.0, km.max() + 1e-9, step_km)
     return grid, np.interp(grid, km, elev)
+
+
+def _fmt_km(v):
+    return f"{int(round(v))}" if abs(v - round(v)) < 0.01 else f"{v:.1f}"
+
+
+def _fmt_lap(sec):
+    sec = int(sec)
+    if sec >= 3600:
+        return fmt_hms(sec)
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def _fmt_elev(m):
+    m = int(round(m))
+    if m == 0:
+        return "±0m"
+    return f"+{m}m" if m > 0 else f"−{abs(m)}m"
+
+
+def build_split_rows(splits, slow_flags, min_bar_pct=60.0, min_range_sec=30.0):
+    """スプリット表の行データ（表示用文字列とバー幅%）を作る。
+
+    バー幅は速い区間ほど長い：最速=100%。ペース差が min_range_sec（秒/km）に
+    達したとき最遅が min_bar_pct% になる尺度で、平坦コースの数秒差を誇張しない。
+    """
+    if len(splits) == 0:
+        return []
+    paces = splits["pace_sec_km"].to_numpy(dtype=float)
+    fastest, slowest = paces.min(), paces.max()
+    rows = []
+    for i, r in splits.reset_index(drop=True).iterrows():
+        scale = max(slowest - fastest, min_range_sec)
+        pct = 100.0 - (r["pace_sec_km"] - fastest) / scale * (100.0 - min_bar_pct)
+        rows.append({
+            "seg": f"{_fmt_km(r['start_km'])}–{_fmt_km(r['end_km'])} km",
+            "pace": fmt_pace(r["pace_sec_km"]),
+            "bar_pct": pct,
+            "slow": bool(slow_flags[i]) if i < len(slow_flags) else False,
+            "lap": _fmt_lap(r["time_sec"]),
+            "elev": _fmt_elev(r["elev_net_m"]),
+            "split": fmt_hms(r["cumulative_time_sec"]),
+        })
+    return rows

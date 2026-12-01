@@ -81,10 +81,19 @@ def test_course_compare_survives_widget_interaction(app):
     verdict_before = [w for w in ("速い", "遅い", "同等") if w in md_before]
     assert verdict_before
 
-    # 比較後に、結果画面のトグル（チェックボックス等）を操作して再実行
-    assert len(app.checkbox) > 0
-    cb = app.checkbox[-1]
-    cb.set_value(not cb.value).run()
+    # 比較後に、結果画面のスプリット単位（5km/1km）を切り替えて再実行
+    app.radio(key="split_unit").set_value("1km").run()
     assert not app.exception
     md_after = _all_markdown(app)
     assert any(w in md_after for w in verdict_before), "ウィジェット操作で比較結果が消えた"
+
+
+def test_split_unit_toggle_renders_both_tables(app):
+    _submit(app)
+    md5 = _all_markdown(app)
+    assert "40–42.2 km" in md5          # 5km表示の最終区間
+    app.radio(key="split_unit").set_value("1km").run()
+    assert not app.exception
+    md1 = _all_markdown(app)
+    assert "42–42.2 km" in md1          # 1km表示の最終区間
+    assert "スプリット" in md1

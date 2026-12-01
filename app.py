@@ -15,7 +15,14 @@ from lib.altitude_adjustment import (
 )
 from lib.cta_selector import judge_cta_category
 from lib.shoe_finder import build_shoe_finder_url
-from lib.result_view import WIND_DIRECTIONS, SPLIT_OPTIONS
+from lib.result_view import (
+    WIND_DIRECTIONS, SPLIT_OPTIONS, aggregate_splits, slow_segment_flags, goal_diff_sec,
+    fmt_hms, fmt_pace, fmt_signed_ms, wind_label_from_degrees, split_short_label, build_split_rows,
+)
+from lib.ui_components import (
+    global_css, hero_card_html, shoe_finder_card_html, splits_table_html, gadget_cta_html,
+)
+from lib.charts import course_pace_figure, legend_html as chart_legend_html
 
 # Version
 __version__ = "1.7.1"
@@ -134,36 +141,36 @@ def main():
     <div class="app-subtitle">物理モデルに基づき、世界中のマラソンコースの予想タイムをシミュレート</div>
     """, unsafe_allow_html=True)
 
-    # Custom CSS for Red Button
+    # Custom CSS for Submit Button
     st.markdown("""
     <style>
-    /* Red Submit Button Styling */
+    /* Submit Button Styling (v1.8: アクセントのライム) */
     div[data-testid="stFormSubmitButton"] > button {
-        background: linear-gradient(45deg, #FF4B4B, #FF0000);
-        color: white !important;
+        background: #C8F34A;
+        color: #0B0F17 !important;
         border: none;
         padding: 0.5rem 1rem;
         font-size: 1.1rem !important;
         font-weight: bold !important;
         border-radius: 10px;
-        box-shadow: 0 4px 15px rgba(255, 75, 75, 0.4);
+        box-shadow: 0 4px 15px rgba(200, 243, 74, 0.25);
         transition: all 0.3s ease;
         width: 100%;
     }
     div[data-testid="stFormSubmitButton"] > button:hover {
         transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(255, 75, 75, 0.6);
-        background: linear-gradient(45deg, #FF0000, #FF4B4B);
+        box-shadow: 0 6px 20px rgba(200, 243, 74, 0.35);
+        background: #E2FF8A;
         border: none !important;
-        color: white !important;
+        color: #0B0F17 !important;
     }
     div[data-testid="stFormSubmitButton"] > button:active {
         transform: translateY(1px);
-        box-shadow: 0 2px 10px rgba(255, 75, 75, 0.3);
+        box-shadow: 0 2px 10px rgba(200, 243, 74, 0.2);
     }
     div[data-testid="stFormSubmitButton"] > button:focus {
-        color: white !important;
-        border-color: #FF4B4B !important;
+        color: #0B0F17 !important;
+        border-color: #C8F34A !important;
     }
     /* Hide Form Border */
     [data-testid="stForm"] {
@@ -468,7 +475,7 @@ def main():
 
         cta_url = AMAZON_STORE_URL
         cta_label = fallback_cta_label
-        cta_caption_html = ""
+        cta_caption_text = ""
 
         variant = CTA_VARIANTS.get(cta_category)
         try:
@@ -484,50 +491,45 @@ def main():
                 )
                 cta_url = variant["url"]
                 cta_label = variant["label"]
-                cta_caption_html = (
-                    '<p style="margin: 0 0 0.6rem 0; color: #aaa; font-size: 0.82rem;">'
-                    f'{html.escape(caption_text)}</p>'
-                )
+                cta_caption_text = caption_text
         except Exception:
             # 失敗時は現行どおりのタイム帯別ラベル＋ストアトップにフォールバック（アプリを絶対に壊さない）
             cta_url = AMAZON_STORE_URL
             cta_label = fallback_cta_label
-            cta_caption_html = ""
+            cta_caption_text = ""
 
         course_name = os.path.basename(meta['course_name']).replace('.gpx', '')
 
-        st.markdown(f"""
-        <div style="
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-            border-radius: 16px;
-            padding: 1.5rem;
-            margin: 1rem 0;
-            text-align: center;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-        ">
-            <p style="margin: 0; color: #888; font-size: 0.9rem;">🏁 シミュレーション結果</p>
-            <p style="
-                margin: 0.5rem 0;
-                font-size: 3.5rem;
-                font-weight: bold;
-                color: #FF6B6B;
-                text-shadow: 0 2px 10px rgba(255, 107, 107, 0.5);
-                letter-spacing: 2px;
-            ">{formatted_time}</p>
-            <p style="margin: 0 0 1rem 0; color: #aaa; font-size: 1rem;">{course_name}</p>{cta_caption_html}
-            <a href="{cta_url}" target="_blank" rel="noopener noreferrer sponsored" style="
-                display: inline-block;
-                background: rgba(255, 107, 107, 0.15);
-                color: #FF6B6B;
-                padding: 0.4rem 1.2rem;
-                border-radius: 20px;
-                border: 1px solid rgba(255, 107, 107, 0.4);
-                font-size: 0.85rem;
-                font-weight: bold;
-                text-decoration: none;
-            ">{cta_label}</a>
-        </div>
-        """, unsafe_allow_html=True)
+        # --- v1.8 結果画面：表示用の値（計算値は変えず、既存の出力から整形するだけ） ---
+        st.markdown(global_css(), unsafe_allow_html=True)
+        goal_diff = goal_diff_sec(total_seconds, meta['base_time_sec'])
+        difficulty = total_seconds / meta['base_time_sec']
+        flat_pace_sec = 1000.0 / meta['base_speed_ms']
+        wind_chip = (
+            ("風", f"{_fmt_num_or_int(meta.get('wind_speed', 0))}m/s", wind_label_from_degrees(meta.get('wind_dir', 0)))
+            if float(meta.get('wind_speed', 0) or 0) > 0 else ("風", "なし", "")
+        )
+        chips = [
+            ("目標", fmt_hms(meta['base_time_sec']), ""),
+            ("気温", f"{_fmt_num_or_int(meta.get('temperature', 0))}℃", ""),
+            wind_chip,
+            ("", split_short_label(meta.get('pacing_pref')), ""),
+        ]
+        st.markdown(hero_card_html(
+            course_name=course_name,
+            chips=chips,
+            time_str=formatted_time,
+            goal_diff_str=fmt_signed_ms(goal_diff),
+            goal_diff_sec=goal_diff,
+            difficulty_str=f"{difficulty:.4g}",
+            avg_pace_str=fmt_pace(avg_pace_sec),
+            flat_pace_str=fmt_pace(flat_pace_sec),
+            gain_m=meta.get('elevation_gain', 0),
+            mean_elev_m=meta.get('mean_elevation', 0.0),
+            cta_url=cta_url,
+            cta_label=cta_label,
+            cta_caption=cta_caption_text,
+        ), unsafe_allow_html=True)
 
         # シューマッチング診断ツールへの誘導CTA（描画時にVDOTを都度計算・result_metaへの保存はしない）
         # meta・base_time_sec・vdot_handlerが揃わない場合はカード自体を非表示（アプリ本体は壊さない）
@@ -541,33 +543,7 @@ def main():
             shoe_finder_url = None
 
         if shoe_finder_url:
-            st.markdown(f"""
-            <div style="
-                background: linear-gradient(135deg, #4A7FE0 0%, #2C56A8 100%);
-                border-radius: 16px;
-                padding: 1.5rem;
-                margin: 1rem 0;
-                text-align: center;
-                box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-            ">
-                <p style="margin: 0 0 0.5rem 0; color: #ffffff; font-weight: bold; font-size: 1.15rem;">
-                    あなたの練習ペースに合うシューズは？
-                </p>
-                <p style="margin: 0 0 1rem 0; color: #eaf0ff; font-size: 0.9rem; line-height: 1.5;">
-                    VDOTから練習ペース帯を算出し、レース用・スピード練用・デイリー用のおすすめを診断します。
-                </p>
-                <a href="{shoe_finder_url}" target="_blank" rel="noopener noreferrer" style="
-                    display: inline-block;
-                    background: #ffffff;
-                    color: #2C56A8;
-                    padding: 0.6rem 1.4rem;
-                    border-radius: 20px;
-                    font-size: 0.9rem;
-                    font-weight: bold;
-                    text-decoration: none;
-                ">👟 シューズ診断を開く ›</a>
-            </div>
-            """, unsafe_allow_html=True)
+            st.markdown(shoe_finder_card_html(shoe_finder_url), unsafe_allow_html=True)
 
         # Temperature Adjustment Info
         if meta['temperature'] > 10:
@@ -607,75 +583,23 @@ def main():
                 st.warning(warning)
             st.caption("⚠️ 標高補正は非高地順化ランナーを想定した理論値です（Péronnet et al. 1991）。高地に慣れたランナーへの影響は小さくなります。")
 
-        # Additional Metrics - Row 1
-        col1, col2, col3 = st.columns(3)
-        col1.metric("予想タイム", formatted_time)
-        
-        col2.metric("シミュレーション結果：平均ペース", formatted_pace)
-        
-        # Flat Equivalent
-        base_flat_pace = 1000.0 / meta['base_speed_ms']
-        flat_min = int(base_flat_pace // 60)
-        flat_sec = int(base_flat_pace % 60)
-        col3.metric("基礎走力（平地相当ペース）", f"{flat_min}:{flat_sec:02d}/km")
-        col3.caption("このペース感覚を維持してください")
-        
-        # Additional Metrics - Row 2
-        col4, col5, col6 = st.columns(3)
-        col4.metric("獲得標高", f"{int(meta.get('elevation_gain', 0))}m")
-        
-        # コース難易度 = シミュレーション結果 / 目標タイム
-        difficulty = total_seconds / meta['base_time_sec']
-        col5.metric("コース難易度", f"{difficulty:.4g}")
-        col5.caption("シミュレーション結果 ÷ 目標タイム（気象・標高の影響込み）")
-        mean_elev = meta.get('mean_elevation', 0.0)
-        col6.metric("平均標高", f"{int(mean_elev)}m")
-        col6.caption("コース平均海抜")
-
-        # --- Charts (Using High Res Data) ---
-        st.subheader("ペース戦略チャート")
-        
-        # Toggle for Smoothing
-        enable_smoothing = st.checkbox("チャートの平滑化 (1km移動平均)", value=True, help="細かい変動を除去して傾向を見やすくします")
-        
-        fig = go.Figure()
-        
-        # Elevation Approx reconstruction
-        elevations = [0]
-        for g in df_high_res['gradient']:
-            elevations.append(elevations[-1] + (5 * g)) # 5m segments
-        df_high_res['elevation_approx'] = elevations[:-1]
-        
-        # Elevation (Filled Area) - Normalized to fit chart? No, use secondary y-axis
-        fig.add_trace(go.Scatter(
-            x=df_high_res['km'], y=df_high_res['elevation_approx'], fill='tozeroy', 
-            name='コース起伏 (相対標高)', line=dict(color='gray', width=0), opacity=0.2, yaxis='y2'
-        ))
-        
-        # Pace Data selection
-        y_pace = df_high_res['pace_min_km']
-        if enable_smoothing:
-            # 5m intervals. 1km = 200 points.
-            y_pace = df_high_res['pace_min_km'].rolling(window=200, min_periods=1, center=True).mean()
-        
-        # Pace (Line)
-        fig.add_trace(go.Scatter(
-            x=df_high_res['km'], y=y_pace, 
-            name='平均ペース (分/km)', line=dict(color='#ff4b4b', width=2)
-        ))
-        
-        fig.update_layout(
-            xaxis_title="距離 (km)",
-            yaxis=dict(title="ペース (分/km)", range=[y_pace.max()+0.2, y_pace.min()-0.2]), 
-            yaxis2=dict(title="相対標高 (m)", overlaying='y', side='right', showgrid=False),
-            hovermode="x unified",
-            legend=dict(orientation="h", y=1.1)
-        )
-        st.plotly_chart(fig, use_container_width=True)
+        # --- ペース × コース起伏（5km区間ごとに塗り分け・区間ペースを書き込み） ---
+        splits_5km = aggregate_splits(df_high_res, 5)
+        slow_5km = slow_segment_flags(splits_5km['pace_sec_km'], avg_pace_sec)
+        with st.container(key="mss-chart-card"):
+            st.markdown(
+                '<div class="mss-head" style="margin-bottom:4px"><div class="mss-h2" role="heading" aria-level="3">ペース × コース起伏</div>'
+                + chart_legend_html() + '</div>',
+                unsafe_allow_html=True,
+            )
+            st.plotly_chart(
+                course_pace_figure(df_high_res, splits_5km, slow_5km),
+                use_container_width=True, theme=None,
+                config={"displayModeBar": False},
+            )
 
         # --- Course Map ---
         if 'lat' in df_high_res.columns and df_high_res['lat'].notnull().any():
-            st.subheader("コース平面図")
             
             # Filter valid coords
             map_df = df_high_res.dropna(subset=['lat', 'lon'])
@@ -685,7 +609,7 @@ def main():
                 lon = map_df['lon'],
                 lat = map_df['lat'],
                 marker = {'size': 10},
-                line = dict(width=4, color='#FF0000'),
+                line = dict(width=4, color='#C8F34A'),
                 text = map_df['km'].apply(lambda x: f"{x:.1f}km"),
                 hoverinfo='text'
             ))
@@ -718,7 +642,7 @@ def main():
                 zoom_level = 12
             
             map_fig.update_layout(
-                map_style="open-street-map",
+                map_style="carto-darkmatter",
                 map = dict(
                     center=dict(lat=mid_lat, lon=mid_lon),
                     zoom=zoom_level
@@ -726,81 +650,28 @@ def main():
                 margin={"r":0,"t":0,"l":0,"b":0},
                 height=400
             )
-            st.plotly_chart(map_fig, use_container_width=True)
+            with st.container(key="mss-map-card"):
+                st.markdown('<div class="mss-h2" role="heading" aria-level="3" style="margin-bottom:8px">コース平面図</div>', unsafe_allow_html=True)
+                st.plotly_chart(map_fig, use_container_width=True, config={"displayModeBar": False})
 
-        # --- Detailed Table (Aggregated to 1km) ---
-        st.subheader("シミュレーション結果：区間ラップ表（1km毎）")
-        
-        # Aggregate 100m chunks into 1km bins
-        df_high_res['km_bin'] = df_high_res['km'].apply(np.floor).astype(int)
-        
-        agg_funcs = {
-            'time_sec': 'sum',
-            'cumulative_time_sec': 'max'
-        }
-        
-        df_1km = df_high_res.groupby('km_bin').agg(agg_funcs).reset_index()
-        
-        # Calculate Pace
-        counts = df_high_res.groupby('km_bin').size()
-        df_1km['dist_km'] = counts * 0.005 # 5m = 0.005km
-        
-        df_1km['pace_sec_km'] = df_1km['time_sec'] / df_1km['dist_km']
-        
-        # Formatting
-        def fmt_section(bin_idx):
-            start = bin_idx
-            end = bin_idx + 1
-            if start == 42:
-                return "42 - 42.195 km"
-            return f"{start} - {end} km"
-
-        df_1km['区間'] = df_1km['km_bin'].apply(fmt_section)
-        
-        df_1km['ラップ'] = df_1km['time_sec'].apply(lambda x: f"{int(x//60)}:{int(x%60):02d}")
-        df_1km['通過タイム'] = df_1km['cumulative_time_sec'].apply(lambda x: f"{int(x//3600)}:{int((x%3600)//60):02d}:{int(x%60):02d}")
-        
-        # Pace string
-        def fmt_pace(sec_km):
-            m = int(sec_km // 60)
-            s = int(sec_km % 60)
-            return f"{m}:{s:02d}"
-        
-        df_1km['平均ペース'] = df_1km['pace_sec_km'].apply(fmt_pace)
-
-        final_table = df_1km[['区間', '平均ペース', 'ラップ', '通過タイム']]
-        st.dataframe(final_table, width="stretch")
+        # --- スプリット表（5km / 1km 切替・ペースバー付き） ---
+        with st.container(key="mss-splits-card"):
+            head_l, head_r = st.columns([3, 2], vertical_alignment="center")
+            with head_l:
+                st.markdown('<div class="mss-h2" role="heading" aria-level="3">スプリット</div>', unsafe_allow_html=True)
+            with head_r:
+                # st.radio をCSSでピル型に見せる（segmented_control は AppTest で値を扱えないため）
+                split_unit = st.radio(
+                    "区間の単位", ["5km", "1km"], index=0, horizontal=True,
+                    key="split_unit", label_visibility="collapsed",
+                )
+            bin_km = 1 if split_unit == "1km" else 5
+            splits_tbl = splits_5km if bin_km == 5 else aggregate_splits(df_high_res, 1)
+            flags_tbl = slow_5km if bin_km == 5 else slow_segment_flags(splits_tbl['pace_sec_km'], avg_pace_sec)
+            st.markdown(splits_table_html(build_split_rows(splits_tbl, flags_tbl)), unsafe_allow_html=True)
 
         # CTA② ラップ表の下 - ランニングギア・ガジェットCTA（分岐なしの固定訴求）
-        st.markdown(f"""
-<div style="
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    border: 1px solid rgba(255, 107, 107, 0.3);
-    border-radius: 10px;
-    padding: 1.2rem;
-    margin: 1rem 0 1.5rem 0;
-    text-align: center;
-">
-    <p style="color: #E2E8F0; font-size: 0.95rem; margin: 0 0 0.3rem 0;">
-        📋 ラップ表をメモしたら、次は<span style="color: #FF6B6B; font-weight: bold;">ペースを守る道具</span>
-    </p>
-    <p style="color: #94A3B8; font-size: 0.8rem; margin: 0 0 0.8rem 0;">
-        1kmごとのラップを本番で刻むには、GPSウォッチと使い慣れたギアが支えになります
-    </p>
-    <a href="{AMAZON_GADGET_LIST_URL}" target="_blank" rel="noopener noreferrer sponsored" style="
-        display: inline-block;
-        background: transparent;
-        color: #FF6B6B;
-        padding: 0.4rem 1.5rem;
-        border-radius: 6px;
-        border: 1px solid #FF6B6B;
-        text-decoration: none;
-        font-weight: bold;
-        font-size: 0.85rem;
-        transition: all 0.2s;
-    ">⌚ ランニングギア・ガジェット一覧（Amazon）</a>
-</div>
-""", unsafe_allow_html=True)
+        st.markdown(gadget_cta_html(AMAZON_GADGET_LIST_URL), unsafe_allow_html=True)
 
         # --- Course Comparison Section ---
         st.divider()
