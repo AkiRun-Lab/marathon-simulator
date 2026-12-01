@@ -156,8 +156,12 @@ def cumulative_gap_figure(km, gap, compare_color="#5BC0DE", slower_color="#FF9F6
     fig.update_layout(**_base_layout(240))
     fig.update_layout(
         margin=dict(l=56, r=12, t=8, b=28),
+        # ラベルは線の終点の反対側（差が負なら線の下＝0線から遠い側）だと枠外にはみ出すため、
+        # 0線側（負なら上・正なら下）に少し離して置く
         annotations=[dict(x=end, y=final, text=f"<b>{label}</b>", showarrow=False,
-                          xanchor="right", yanchor="top" if final <= 0 else "bottom",
+                          xanchor="right", xshift=-6,
+                          yanchor="bottom" if final <= 0 else "top",
+                          yshift=8 if final <= 0 else -8,
                           font=dict(family=FONT_FAMILY, size=20, color=color))],
         xaxis=dict(range=[0, end], tickvals=ticks, ticktext=[str(t) for t in ticks[:-1]] + [f"{ticks[-1]} km"],
                    showgrid=False, zeroline=False, fixedrange=True),

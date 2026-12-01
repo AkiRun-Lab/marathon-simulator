@@ -278,8 +278,11 @@ def input_css():
         f".mss-title .v{{font-family:{FONT_NUM};font-size:12px;color:{MUTED};margin-top:4px}}",
         # ステップカード・入力フィールドのカード
         f'[class*="st-key-mss-step-"]{{background:{CARD};border-radius:16px;padding:22px 26px;box-sizing:border-box;margin-bottom:4px}}',
-        f'[class*="st-key-mss-field-"]{{background:{CARD_INNER};border-radius:12px;padding:14px 18px 10px;box-sizing:border-box;min-height:132px}}',
+        f'[class*="st-key-mss-field-"]{{background:{CARD_INNER};border-radius:12px;padding:14px 18px 14px;box-sizing:border-box;min-height:132px}}',
         '.st-key-mss-field-hill{min-height:0}',
+        # Streamlitはmarkdownの末尾に margin-bottom:-1rem を付ける（<p>の余白を打ち消す前提）。
+        # 自前の<div>だけのmarkdownでは下の要素と重なり、カード下端の注記が切れるので打ち消す
+        '[class*="st-key-mss-field-"] [data-testid=stMarkdownContainer]{margin-bottom:0 !important}',
         ".mss-step{display:flex;align-items:center;gap:12px;margin-bottom:6px}",
         f".mss-step .n{{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:{ACCENT};color:{BG};font-family:{FONT_NUM};font-size:18px;font-weight:700}}",
         f".mss-step .t{{font-size:18px;font-weight:700;color:{TEXT}}}",
@@ -408,8 +411,9 @@ def course_preview_html(km, elev, gain_m, mean_elev_m):
         '<div class="mss-preview">',
         f'<svg viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="選択中コースの起伏">{poly}</svg>',
         '<div class="stats">',
-        f'<div><div class="mss-label">獲得標高</div><div class="v">{int(round(gain_m))}<small> m</small></div></div>',
-        f'<div><div class="mss-label">平均標高</div><div class="v">{int(round(mean_elev_m))}<small> m</small></div></div>',
+        # 結果画面（hero_card_html・コース比較）と同じく切り捨てで表示し、値の食い違いを防ぐ
+        f'<div><div class="mss-label">獲得標高</div><div class="v">{int(gain_m)}<small> m</small></div></div>',
+        f'<div><div class="mss-label">平均標高</div><div class="v">{int(mean_elev_m)}<small> m</small></div></div>',
         '</div></div>',
     )
 
