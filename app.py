@@ -7,7 +7,7 @@ import os
 from lib.pacing_strategy import PacingStrategy
 from lib.gpx_handler import GPXHandler
 from lib.vdot_handler import VDOTHandler
-from lib.temperature_adjustment import adjust_marathon_time, get_delay_minutes, get_temperature_warning
+from lib.temperature_adjustment import adjust_marathon_time, get_delay_minutes, get_optimal_temperature, get_temperature_warning
 from lib.altitude_adjustment import (
     adjust_marathon_time as altitude_adjust_time,
     get_delay_minutes as altitude_get_delay,
@@ -32,7 +32,7 @@ from lib.charts import (
 )
 
 # Version
-__version__ = "1.8.0"
+__version__ = "1.9.0"
 
 # シューマッチング診断ツール（akirun.net内蔵アプリ・アフィリエイトではない）への送客先。
 # VDOTをクエリパラメータで渡し、練習ペース帯に合うシューズを診断する。
@@ -230,13 +230,17 @@ def main():
                 temperature = st.slider(
                     "気温 (°C)", min_value=0, max_value=35, value=10, key="temp_slider",
                     label_visibility="collapsed",
-                    help="レース当日の予報気温。10°C未満では調整なし。10°C以上では気温に応じてタイムが調整されます。"
+                    help="レース当日の予報気温。目標タイムの走力に合った最適気温（約4〜7℃）から離れるほど、暑くても寒くてもタイムが遅くなる計算です（El Helou et al. 2012）。"
                 )
                 temp_head.markdown(field_header_html("気温", f"{temperature}", "℃"), unsafe_allow_html=True)
-                if temperature > 10:
-                    st.markdown(field_note_html("10℃を超えるため、気温に応じてタイムを補正します", WARN_COLOR), unsafe_allow_html=True)
+                if target_time_sec:
+                    optimal_temp_preview = get_optimal_temperature(target_time_sec / 60)
+                    if abs(temperature - optimal_temp_preview) < 1.0:
+                        st.markdown(field_note_html(f"この走力の最適気温（約{optimal_temp_preview:.0f}℃）に近いため、補正はわずかです"), unsafe_allow_html=True)
+                    else:
+                        st.markdown(field_note_html(f"この走力の最適気温は約{optimal_temp_preview:.0f}℃。差に応じてタイムを補正します", WARN_COLOR), unsafe_allow_html=True)
                 else:
-                    st.markdown(field_note_html("10℃以下のため気温補正なし"), unsafe_allow_html=True)
+                    st.markdown(field_note_html("走力に合った最適気温（約4〜7℃）との差に応じてタイムを補正します"), unsafe_allow_html=True)
         with f2:
             with st.container(key="mss-field-wind"):
                 wind_head = st.empty()
@@ -380,6 +384,7 @@ def main():
             'base_time_sec': base_time_sec,  # 補正前のタイム（表示用）
             'temperature': temperature,  # 気温
             'temp_delay_min': temp_delay_min,  # 気温による遅延 
+            'optimal_temp': get_optimal_temperature(base_time_min),  # 走力別の最適気温（El Helou 2012）
             'weight': weight,
             'wind_speed': wind_speed,
             'wind_dir': wind_dir,
@@ -427,8 +432,11 @@ def main():
             fallback_cta_label = "👟 2時間台ランナーの装備を見る →"
 
         # シミュレーション結果（st.session_state由来のmetaのみ使用・rerun耐性）からCTAカテゴリを判定
+        # 暑さ向けCTAは最適気温より暑い場合だけ（寒さによる遅延で暑さ対策を勧めない）
+        _opt = meta.get('optimal_temp')
+        _is_hot_side = _opt is None or float(meta.get('temperature', 0)) > float(_opt)
         cta_category = judge_cta_category(
-            meta.get('temp_delay_min'),
+            meta.get('temp_delay_min') if _is_hot_side else 0.0,
             meta.get('wind_speed'),
             meta.get('elevation_gain'),
             meta.get('base_time_sec'),
@@ -507,11 +515,12 @@ def main():
 
         # --- 補正の内訳と根拠（気温・標高。文言と表示条件は従来どおり） ---
         note_items = []
-        if meta['temperature'] > 10:
+        if meta.get('temp_delay_min', 0.0) >= 0.05:
             delay_min = meta['temp_delay_min']
             temp = meta['temperature']
+            optimal_temp = meta.get('optimal_temp', get_optimal_temperature(meta['base_time_sec'] / 60))
             note_items.append(("info", f"🌡️ **気温補正適用済み**：{temp}°C の条件で、約 **{delay_min:.1f}分** の遅延を考慮した予想タイムです。"))
-            note_items.append(("info", f"※ 10°C（最適気温）の場合、約 **{delay_min:.1f}分** 短縮される見込みです。"))
+            note_items.append(("info", f"※ この走力の最適気温（約{optimal_temp:.0f}°C）の場合、約 **{delay_min:.1f}分** 短縮される見込みです（El Helou et al. 2012 の走力別データに基づく）。"))
             warning = get_temperature_warning(temp)
             if warning:
                 if temp >= 30:
